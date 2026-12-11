@@ -84,6 +84,8 @@ class ButtonTests(unittest.TestCase):
         from willtrack import App
         from willtrack_settings import Settings
         app = Mock()
+        app.project_ducks = {}
+        app.duck_regions = []
         app.read_settings.return_value = Settings()
         result = Path(r'C:\Data\Audacity4\Projects\song-import.aup4')
         app.run.side_effect = lambda job,done:done(job())
@@ -101,16 +103,22 @@ class ButtonTests(unittest.TestCase):
     def test_successful_import_load_triggers_detection_but_failed_load_does_not(self):
         from willtrack import App
         app = Mock()
+        app.project_ducks = {}
+        app.duck_regions = []
         app.project_destinations = {}
         project = Mock(cuts=[])
         project.path = Path('song-import.aup4')
         project.destination = Path('song-import-will.aup4')
         app.run.side_effect = lambda job,done:done(job())
-        with patch('willtrack.Project',return_value=project):
+        with patch('willtrack.validate_source_project',side_effect=lambda path:Path(path).resolve()), patch('willtrack.Project',return_value=project):
             App.load(app,'song-import.aup4',auto_detect=True)
+            app.analyze.assert_not_called()
+            app.root.after.assert_called_once_with(1000,app.detect_after_open,project)
+            app.busy = False
+            App.detect_after_open(app,project)
             app.analyze.assert_called_once_with()
         app.analyze.reset_mock()
-        with patch('willtrack.Project',side_effect=ValueError('Invalid project')):
+        with patch('willtrack.validate_source_project',side_effect=lambda path:Path(path).resolve()), patch('willtrack.Project',side_effect=ValueError('Invalid project')):
             with self.assertRaises(ValueError):
                 App.load(app,'bad.aup4',auto_detect=True)
         app.analyze.assert_not_called()
@@ -119,6 +127,8 @@ class ButtonTests(unittest.TestCase):
         from willtrack import App
         from willtrack_settings import Settings
         app = Mock()
+        app.project_ducks = {}
+        app.duck_regions = []
         app.read_settings.return_value = Settings()
         app.run.side_effect = lambda job,done:done(job())
         with patch('willtrack.save_settings'),patch('willtrack.filedialog.askopenfilename',return_value='bad.flac'),patch('willtrack.convert_flac',side_effect=ValueError('Bad FLAC')):

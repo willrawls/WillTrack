@@ -23,9 +23,12 @@ class Settings:
     audacity_executable: str = ''
     window_bounds: list | None = None
     project_destinations: dict = field(default_factory=dict)
+    duck_seconds: float = 5.
+    duck_reduction: float = 90.
+    project_ducks: dict = field(default_factory=dict)
 
     def validate(self):
-        numeric = [getattr(self,k) for k in ('threshold_db','gap','minimum_song','trim_threshold_db','overlap','fade_seconds')]
+        numeric = [getattr(self,k) for k in ('threshold_db','gap','minimum_song','trim_threshold_db','overlap','fade_seconds','duck_seconds','duck_reduction')]
         if any(isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) for v in numeric):
             raise ValueError('Settings must contain finite numbers')
         if not isinstance(self.trim_silence,bool):
@@ -40,6 +43,16 @@ class Settings:
             raise ValueError('Window placement must contain x, y, width and height')
         if not isinstance(self.project_destinations,dict) or any(not isinstance(k,str) or not isinstance(v,str) for k,v in self.project_destinations.items()):
             raise ValueError('Project destinations must map source paths to save paths')
+        if self.duck_seconds<=0 or not 0<=self.duck_reduction<=100:
+            raise ValueError('Volume section duration must be positive and reduction must be between 0 and 100 percent')
+        if not isinstance(self.project_ducks,dict):
+            raise ValueError('Volume sections must be stored per source project')
+        for key,regions in self.project_ducks.items():
+            if not isinstance(key,str) or not isinstance(regions,list):
+                raise ValueError('Invalid saved volume sections')
+            for region in regions:
+                if not isinstance(region,dict) or set(region)!= {'start','end','reduction'} or any(isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) for v in region.values()) or region['end']<=region['start'] or not 0<=region['reduction']<=100:
+                    raise ValueError('Invalid saved volume section')
         return self
 
 

@@ -114,10 +114,12 @@ class SaveDestinationTests(unittest.TestCase):
             project.set_destination(target)
             project.save([6.])
             app = Mock()
+            app.project_ducks = {}
+            app.duck_regions = []
             app.project_destinations = {os.path.normcase(str(source)):str(target)}
             app.run.side_effect = lambda job,done:done(job())
             App.load(app,source)
-            self.assertEqual(app.project.path,target)
+            self.assertEqual(app.project.path,source)
             self.assertEqual(app.project.destination,target)
             App.load(app,other)
             self.assertEqual(app.project.path,other)

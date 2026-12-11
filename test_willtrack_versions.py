@@ -62,6 +62,7 @@ class VersionTests(unittest.TestCase):
 
     def test_save_ui_follows_new_version(self):
         app = Mock(project_key='original.aup4',cuts=[6.])
+        app.duck_regions = []
         app.read_settings.return_value = Settings()
         app.project_destinations = {}
         app.project.destination = Path(r'C:\Music\Track-will.aup4')
@@ -71,6 +72,6 @@ class VersionTests(unittest.TestCase):
         with patch('willtrack.save_settings'):
             App.save(app)
         app.destination.set.assert_called_once_with(str(result))
-        app.path.set.assert_called_once_with(str(result))
+        app.path.set.assert_not_called()
         self.assertEqual(app.project_destinations['original.aup4'],str(result))
         self.assertEqual(app.project_destinations[os.path.normcase(str(result.resolve()))],str(result))

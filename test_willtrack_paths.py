@@ -30,7 +30,7 @@ class UserPathTests(unittest.TestCase):
         self.assertEqual(route_output(self.root/'Elsewhere'/'Album-willr.wav'),self.root/'willr'/'Album-willr.wav')
         self.assertEqual(route_output(self.root/'Elsewhere'/'Custom.aup4'),self.root/'Elsewhere'/'Custom.aup4')
 
-    def test_old_preferences_resume_legacy_copy_then_save_using_new_layout(self):
+    def test_old_preferences_route_new_layout_without_using_legacy_as_source(self):
         self.root.mkdir()
         source = self.root/'Album.aup4'
         fixture(source)
@@ -41,10 +41,12 @@ class UserPathTests(unittest.TestCase):
         created.unlink()
         before = legacy.read_bytes()
         app = Mock()
+        app.project_ducks = {}
+        app.duck_regions = []
         app.project_destinations = {str(source.resolve()).lower():str(legacy)}
         app.run.side_effect = lambda job,done:done(job())
         App.load(app,source)
-        self.assertEqual(app.project.path,legacy)
+        self.assertEqual(app.project.path,source)
         self.assertEqual(app.project.destination,self.root/'willr'/'Album-willr.aup4')
         saved = app.project.save([6.])
         self.assertTrue(saved.is_file())

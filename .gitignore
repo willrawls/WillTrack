@@ -13,3 +13,6 @@ verification/
 .env
 .env.*
 .venv/
+build/
+dist/
+*.egg-info/

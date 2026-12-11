@@ -1,19 +1,20 @@
+#!/usr/bin/env python3
 """WillTrack desktop application. Run with python willtrack.py [project.aup4]."""
 import queue
+import argparse
 import os
 from dataclasses import replace
-import sys
 import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from tkinter import font
 from pathlib import Path
 
-from willtrack_engine import Project
+from willtrack_engine import Project, validate_source_project
 from willtrack_import import FLAC_DIRECTORY, convert_flac
 from willtrack_settings import Settings, load_settings, save_settings
 from willtrack_desktop import launch_audacity, restore_window, select_audacity, window_bounds
-from willtrack_paths import current_username, route_output
+from willtrack_paths import current_username
 
 
 def clock(seconds):
@@ -41,6 +42,9 @@ class App:
         self.audacity_executable = preferences.audacity_executable
         self.window_placement = preferences.window_bounds
         self.project_destinations = preferences.project_destinations.copy()
+        self.project_ducks = {key:[dict(region) for region in regions] for key,regions in preferences.project_ducks.items()}
+        self.duck_regions = []
+        self.detection_timer = None
         self.project_key = None
         self.restoring_window = restore_placement
         root.title('WillTrack — Audacity song splitter')
@@ -56,8 +60,10 @@ class App:
         ttk.Label(frame,text='One song per track · Trim quiet edges · Separate fade clips · Overlapping transitions').pack(anchor='w',pady=(0,16))
         pathbar = ttk.Frame(frame)
         pathbar.pack(fill='x')
+        ttk.Label(pathbar,text='Source project:').pack(side='left',padx=(0,8))
         self.path = tk.StringVar()
-        ttk.Entry(pathbar,textvariable=self.path).pack(side='left',fill='x',expand=True)
+        self.source_entry = ttk.Entry(pathbar,textvariable=self.path,state='readonly')
+        self.source_entry.pack(side='left',fill='x',expand=True)
         self.open_button = ttk.Button(pathbar,text='Open project…',command=self.browse)
         self.open_button.pack(side='left',padx=(8,0))
         self.convert_button = ttk.Button(pathbar,text='Convert flac to project',command=self.convert_flac)
@@ -87,11 +93,22 @@ class App:
         for title,var in [('Trim threshold (dB)',self.trim_threshold),('Overlap (sec)',self.overlap),('Fade clips (sec)',self.fade)]:
             ttk.Label(mixing,text=title).pack(side='left',padx=(0,5))
             ttk.Entry(mixing,textvariable=var,width=7).pack(side='left',padx=(0,16))
+        volume = ttk.Frame(frame)
+        volume.pack(fill='x',pady=(0,8))
+        ttk.Label(volume,text='Right-click volume section:').pack(side='left',padx=(0,8))
+        self.duck_seconds = tk.StringVar(value=f'{preferences.duck_seconds:g}')
+        self.duck_reduction = tk.StringVar(value=f'{preferences.duck_reduction:g}')
+        for title,var in [('Duration (sec)',self.duck_seconds),('Reduction (%)',self.duck_reduction)]:
+            ttk.Label(volume,text=title).pack(side='left',padx=(0,5))
+            ttk.Entry(volume,textvariable=var,width=7).pack(side='left',padx=(0,16))
+        self.clear_ducks_button = ttk.Button(volume,text='Clear green sections',command=self.clear_volume_sections)
+        self.clear_ducks_button.pack(side='left')
         self.canvas = tk.Canvas(frame,height=155,background='#17212b',highlightthickness=0)
         self.canvas.pack(fill='x',pady=8)
         self.canvas.bind('<Configure>',lambda e:self.draw())
         self.canvas.bind('<Button-1>',self.add_from_canvas)
-        ttk.Label(frame,text='Split times refer to the source. Saving trims quiet edges and moves songs to overlap. Click the overview to add a split.').pack(anchor='w')
+        self.canvas.bind('<Button-3>',self.right_click_editor)
+        ttk.Label(frame,text='Left-click: song split. Right-click: green volume section. Shift-right-click: remove section. Times refer to the source.').pack(anchor='w')
         tableframe = ttk.Frame(frame)
         tableframe.pack(fill='both',expand=True,pady=8)
         self.table = ttk.Treeview(tableframe,columns=('song','start','end','duration'),show='headings',selectmode='browse',height=5)
@@ -125,7 +142,7 @@ class App:
         self.root.after(100,self.poll)
         self.controls()
         self.settings_timer = None
-        for var in (self.threshold,self.gap,self.minimum,self.trim_silence,self.trim_threshold,self.overlap,self.fade):
+        for var in (self.threshold,self.gap,self.minimum,self.trim_silence,self.trim_threshold,self.overlap,self.fade,self.duck_seconds,self.duck_reduction):
             var.trace_add('write',self.settings_changed)
         self.destination.trace_add('write',self.destination_changed)
         root.bind('<Configure>',self.window_configured,add='+')
@@ -160,7 +177,7 @@ class App:
         self.controls()
 
     def read_settings(self):
-        return Settings(threshold_db=float(self.threshold.get()),gap=float(self.gap.get()),minimum_song=float(self.minimum.get()),trim_silence=self.trim_silence.get(),trim_threshold_db=float(self.trim_threshold.get()),overlap=float(self.overlap.get()),fade_seconds=float(self.fade.get()),audacity_executable=self.audacity_executable,window_bounds=self.window_placement,project_destinations=self.project_destinations.copy()).validate()
+        return Settings(threshold_db=float(self.threshold.get()),gap=float(self.gap.get()),minimum_song=float(self.minimum.get()),trim_silence=self.trim_silence.get(),trim_threshold_db=float(self.trim_threshold.get()),overlap=float(self.overlap.get()),fade_seconds=float(self.fade.get()),audacity_executable=self.audacity_executable,window_bounds=self.window_placement,project_destinations=self.project_destinations.copy(),duck_seconds=float(self.duck_seconds.get()),duck_reduction=float(self.duck_reduction.get()),project_ducks={key:[dict(region) for region in regions] for key,regions in self.project_ducks.items()}).validate()
 
     def settings_changed(self,*args):
         if self.settings_timer is not None:
@@ -173,7 +190,7 @@ class App:
             try:
                 preferences = self.read_settings()
             except ValueError:
-                preferences = replace(load_settings(),audacity_executable=self.audacity_executable,window_bounds=self.window_placement,project_destinations=self.project_destinations.copy())
+                preferences = replace(load_settings(),audacity_executable=self.audacity_executable,window_bounds=self.window_placement,project_destinations=self.project_destinations.copy(),project_ducks={key:[dict(region) for region in regions] for key,regions in self.project_ducks.items()})
             save_settings(preferences)
             return True
         except ValueError:
@@ -186,13 +203,14 @@ class App:
         if self.busy:
             messagebox.showinfo('Processing','Please wait for processing to finish before closing.')
         else:
+            self.cancel_auto_detection()
             self.remember_settings()
             self.root.destroy()
 
     def controls(self):
         self.open_button.configure(state='disabled' if self.busy else 'normal')
         self.convert_button.configure(state='disabled' if self.busy else 'normal')
-        for button in [self.analyze_button,self.save_button]+self.edit_buttons:
+        for button in [self.analyze_button,self.save_button,self.clear_ducks_button]+self.edit_buttons:
             button.configure(state='normal' if self.project and not self.busy else 'disabled')
         self.destination_entry.configure(state='normal' if self.project and not self.busy else 'disabled')
         try:
@@ -236,37 +254,44 @@ class App:
         self.root.after(100,self.poll)
 
     def browse(self):
+        self.cancel_auto_detection()
         path = filedialog.askopenfilename(initialdir=r'C:\data\Audacity4\Projects',filetypes=[('Audacity 4 projects','*.aup4')])
         if path:
             self.load(path)
 
-    def load(self,path,auto_detect=False):
+    def cancel_auto_detection(self):
+        if self.detection_timer is not None:
+            self.root.after_cancel(self.detection_timer)
+            self.detection_timer = None
+
+    def detect_after_open(self,project):
+        self.detection_timer = None
+        if self.project is project and not self.busy:
+            self.analyze()
+
+    def load(self,path,auto_detect=True):
+        self.cancel_auto_detection()
         self.status.set('Reading project…')
         key = os.path.normcase(str(Path(path).resolve()))
         remembered = self.project_destinations.get(key)
         def read_project():
-            candidate = path
-            if remembered:
-                routed = route_output(remembered)
-                if routed.is_file():
-                    candidate = routed
-                elif Path(remembered).is_file():
-                    candidate = remembered
-            project = Project(candidate)
+            source = validate_source_project(path)
+            project = Project(source,resume=False)
             if remembered:
                 project.set_destination(remembered)
             return project
         def loaded(project):
             self.project = project
             self.project_key = key
-            self.path.set(str(project.path))
+            self.duck_regions = [dict(region) for region in self.project_ducks.get(key,[])]
+            self.path.set(str(Path(path).resolve()))
             self.destination.set(str(project.destination))
             self.cuts,self.levels = project.cuts.copy(),None
             self.refresh()
             self.controls()
-            self.status.set('Project opened. Detect songs, then review the split points before saving.')
+            self.status.set('Project opened. Detecting songs in one second…' if auto_detect else 'Project opened.')
             if auto_detect:
-                self.analyze()
+                self.detection_timer = self.root.after(1000,self.detect_after_open,project)
         self.run(read_project,loaded)
 
     def shift_open_in_audacity(self,event):
@@ -294,6 +319,7 @@ class App:
             messagebox.showerror('Open in Audacity',str(error))
 
     def convert_flac(self):
+        self.cancel_auto_detection()
         path = filedialog.askopenfilename(parent=self.root,title='Convert flac to project',initialdir=str(FLAC_DIRECTORY),filetypes=[('FLAC audio','*.flac')])
         if path:
             try:
@@ -305,6 +331,7 @@ class App:
             self.run(lambda:convert_flac(path,progress=self.progress),lambda result:self.load(result,auto_detect=True))
 
     def analyze(self):
+        self.cancel_auto_detection()
         try:
             preferences = self.read_settings()
             save_settings(preferences)
@@ -334,6 +361,11 @@ class App:
             return
         width,height = self.canvas.winfo_width(),self.canvas.winfo_height()
         duration = self.project.end-self.project.start
+        for region in self.duck_regions:
+            x0 = (region['start']-self.project.start)/duration*width
+            x1 = (region['end']-self.project.start)/duration*width
+            self.canvas.create_rectangle(x0,0,x1,height,fill='#174f31',outline='#55d68a',width=2)
+            self.canvas.create_text(x0+4,height-8,text=f"−{region['reduction']:g}%",anchor='sw',fill='#a9ffc8')
         if self.levels is not None:
             import numpy as np
             edges = np.linspace(0,len(self.levels),max(2,width//2),dtype=int)
@@ -367,6 +399,36 @@ class App:
             self.time.set(clock(self.project.start+event.x/self.canvas.winfo_width()*(self.project.end-self.project.start)))
             self.add_split()
 
+    def remember_volume_sections(self):
+        self.project_ducks[self.project_key] = [dict(region) for region in self.duck_regions]
+        self.remember_settings()
+        self.draw()
+
+    def right_click_editor(self,event):
+        if not self.project or self.busy:
+            return
+        position = round(self.project.start+event.x/self.canvas.winfo_width()*(self.project.end-self.project.start),3)
+        if event.state & 1:
+            self.duck_regions = [region for region in self.duck_regions if not region['start']<=position<region['end']]
+            self.remember_volume_sections()
+            return
+        try:
+            preferences = self.read_settings()
+            end = position+preferences.duck_seconds
+            if position<self.project.start or end>self.project.end:
+                raise ValueError('The volume section must fit inside the source. Choose an earlier point or a shorter duration.')
+            self.duck_regions.append(dict(start=position,end=end,reduction=preferences.duck_reduction))
+            self.duck_regions.sort(key=lambda region:region['start'])
+            self.remember_volume_sections()
+            self.status.set(f'Added green volume section: {clock(position)}–{clock(end)}, reduced by {preferences.duck_reduction:g}%')
+        except ValueError as error:
+            messagebox.showerror('Volume section',str(error))
+
+    def clear_volume_sections(self):
+        if self.project and not self.busy:
+            self.duck_regions = []
+            self.remember_volume_sections()
+
     def add_split(self):
         try:
             self.cuts.append(self.validated_time())
@@ -397,6 +459,7 @@ class App:
             messagebox.showerror('Split time',str(error))
 
     def save(self):
+        self.cancel_auto_detection()
         try:
             self.project.set_destination(self.destination.get())
             self.project_destinations[self.project_key] = str(self.project.destination)
@@ -406,22 +469,29 @@ class App:
             messagebox.showerror('Settings',str(error))
             return
         cuts = self.cuts.copy()
+        ducks = [dict(region) for region in self.duck_regions]
         self.status.set('Saving working project…')
         def done(path):
-            self.path.set(str(path))
             self.project_destinations[self.project_key] = str(path)
             self.destination.set(str(path))
             self.project_destinations[os.path.normcase(str(Path(path).resolve()))] = str(path)
             self.remember_settings()
             self.controls()
             self.status.set(f'Saved {len(cuts)+1} songs with fades to {path.name}')
-        self.run(lambda:self.project.save(cuts,progress=self.progress,trim_threshold_db=preferences.trim_threshold_db if preferences.trim_silence else None,overlap=preferences.overlap,fade_seconds=preferences.fade_seconds),done)
+        self.run(lambda:self.project.save(cuts,progress=self.progress,trim_threshold_db=preferences.trim_threshold_db if preferences.trim_silence else None,overlap=preferences.overlap,fade_seconds=preferences.fade_seconds,duck_regions=ducks),done)
 
 
-if __name__=='__main__':
+def main(argv=None):
+    parser = argparse.ArgumentParser(description='WillTrack: split an original Audacity .aup4 project into trimmed, fading, overlapping song tracks.')
+    parser.add_argument('project',nargs='?',help='Original/unprocessed .aup4 source project')
+    args = parser.parse_args(argv)
     root = tk.Tk()
     root.withdraw()
     app = App(root)
-    if len(sys.argv)>1:
-        root.after(100,lambda:app.load(sys.argv[1]))
+    if args.project:
+        root.after(100,lambda:app.load(args.project))
     root.mainloop()
+
+
+if __name__=='__main__':
+    main()

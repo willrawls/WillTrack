@@ -1,0 +1,5 @@
+include Start-WillTrack.ps1
+include README.md
+include requirements.txt
+include test_willtrack*.py
+exclude go.ps1

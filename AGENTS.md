@@ -8,4 +8,10 @@
 - Commit and push completed project changes after each prompt. Do not create empty commits for prompts that do not change files. Never force-push or include unrelated changes or local audio/data.
 - Before creating a new GitHub repository, ask William whether it should be Public or Private, with Private as the default. This repository is explicitly Public.
 
-- Derive output suffixes from the current Windows username. Route all `*-<username>*.*` outputs into the username subfolder; retain read compatibility with legacy `-will` projects and preferences.
+- Derive output suffixes from the current Windows username. Route all `*-<username>*.*` outputs into the username subfolder; recognize legacy `-will` outputs and preferences without ever selecting a processed output as source.
+
+- Keep Source project read-only and tied to the original/unprocessed `.aup4` (including raw FLAC imports). Never replace it with a saved output or resume a generated output as source. Reject processed files by filename and database metadata.
+- Keep pip packaging and both launchers working: PowerShell uses Start-WillTrack.ps1; the regular entry point is willtrack.py. Preserve the detached PowerShell launch behavior and avoid hardcoded checkout paths.
+
+- After successful source open or FLAC import/load, wait one second before detecting songs. Cancel stale detection timers when changing source or starting another processing action.
+- Right-click marks a remembered source-time volume section: default five seconds, 90 percent amplitude reduction. Preserve fade ramps across new boundaries, use green clips (Audacity color index 7), and retain removal controls.

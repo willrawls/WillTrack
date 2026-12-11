@@ -4,7 +4,19 @@ Windows desktop song splitter for Audacity 4 `.aup4` projects. Creates `Name-<us
 
 ## Run
 
-Requires Python 3.11+ with Tkinter and NumPy. FLAC conversion additionally requires FFmpeg (`ffmpeg` and `ffprobe`) on PATH.
+Requires Python 3.11+ with Tkinter. Pip installs NumPy automatically. FLAC conversion additionally requires FFmpeg (`ffmpeg` and `ffprobe`) on PATH; Tkinter and FFmpeg are system prerequisites rather than pip packages.
+
+Install from the public repository:
+
+```powershell
+python -m pip install "git+https://github.com/willrawls/WillTrack.git"
+# Or install a local checkout:
+python -m pip install .
+```
+
+PowerShell entry point: `Start-WillTrack.ps1`. It returns the prompt immediately. The regular entry point is `willtrack.py`; `python -m willtrack` also works. Pip installs both launchers into the Python environment's Scripts directory; activate the environment or add that directory to PATH. In a source checkout, use `.\Start-WillTrack.ps1` or `python willtrack.py`. The PowerShell launcher uses its own location and supports `-ProjectPath` without depending on the current directory.
+
+Build distributable wheels with `python -m pip wheel . --no-deps -w dist`. Package metadata explicitly includes only the runtime modules and PowerShell launcher; local projects, audio, user scripts, settings and verification data are excluded.
 
 ```powershell
 python -m pip install -r requirements.txt
@@ -15,13 +27,13 @@ python -m pip install -r requirements.txt
 Start-Process pythonw.exe -ArgumentList '"C:\Data\code\local\WillTrack\willtrack.py"'
 ```
 
-Close the project in Audacity first. Open it in WillTrack, choose **Detect songs**, review the waveform and song table, then **Save -<username> Project**. Click the waveform to add splits or enter seconds, `MM:SS`, or `HH:MM:SS`. Select a song after the first to move or remove its start split. Lower the silence threshold (more negative) to require quieter gaps; increase the minimum gap to avoid splitting musical pauses. Detection uses peak level in 20 ms windows across all channels; it is not musical song recognition. Continuous DJ mixes need manual split points. Open the saved working project in Audacity after saving.
+Close the project in Audacity first. Open it in WillTrack; after one second **Detect songs** runs automatically. Review the waveform and song table, then **Save -<username> Project**. Click the waveform to add splits or enter seconds, `MM:SS`, or `HH:MM:SS`. Select a song after the first to move or remove its start split. Lower the silence threshold (more negative) to require quieter gaps; increase the minimum gap to avoid splitting musical pauses. Detection uses peak level in 20 ms windows across all channels; it is not musical song recognition. Continuous DJ mixes need manual split points. Open the saved working project in Audacity after saving.
 
 **Trim near-silence**, **Trim threshold (dB)**, **Overlap (sec)** and **Fade clips (sec)** control the saved mix. Trimming uses the first and last above-threshold sample across all channels so stereo stays aligned. Set overlap to zero for songs placed end-to-end; turn trimming off to retain quiet edges. Source overview and split-table times remain source times. Saved tracks are packed from the original recording start with each next song starting the chosen overlap before the previous song ends. The overlap must be shorter than both adjacent songs. Songs need enough remaining audio for their fade pieces; impossible settings stop the save with an explanation instead of silently shortening durations.
 
 All detection and mixing settings are remembered in `%APPDATA%\WillTrack\settings.json`. Valid edits are saved automatically after a short pause and before processing or closing. Invalid values do not replace the last valid preferences. Settings are outside the repository. Saving again always uses the stored baseline, so trim, movement and fades do not compound.
 
-The **Saves to** field is editable. Enter a full `.aup4` output path; WillTrack remembers it separately for each source project, including across restarts. Once that output exists, reopening the source resumes that copy. When the selected output already exists, it is preserved and the new save receives a `-YYYYMMDD-hhmmss` suffix before `.aup4`, using local time (for example `Recording-willr-20261211-143012.aup4`). Same-second collisions add `-2`, `-3`, and so on. Subsequent versions replace the previous timestamp suffix instead of accumulating timestamps. The displayed and remembered save path and Open buttons follow the newly saved file. Existing unrelated destination files are not overwritten, and the original project path is protected even after reopening a custom-named working copy.
+The **Saves to** field is editable. Enter a full `.aup4` output path; WillTrack remembers it separately for each source project, including across restarts. Reopening the source restores its remembered output path but always reads the original/unprocessed source again. When the selected output already exists, it is preserved and the new save receives a `-YYYYMMDD-hhmmss` suffix before `.aup4`, using local time (for example `Recording-willr-20261211-143012.aup4`). Same-second collisions add `-2`, `-3`, and so on. Subsequent versions replace the previous timestamp suffix instead of accumulating timestamps. The displayed and remembered save path and Open buttons follow the newly saved file. Existing unrelated destination files are not overwritten, and the original project path is protected even after reopening a custom-named working copy.
 
 **Open in Audacity**, immediately after **Save -<username> Project**, opens the selected saved output. The small **Open** button beside **Saves to** does the same thing. On first use, or when the remembered executable no longer exists, a file picker asks for the Audacity program `.exe`. Its selection is remembered. Hold **Shift** while clicking either button to choose an executable again. Canceling the picker leaves the previous selection intact. Open buttons are enabled when the output file exists and no processing is underway.
 
@@ -35,7 +47,7 @@ Implementation follows the binary field layout documented by Audacity's `Project
 
 ## FLAC import
 
-**Convert flac to project**, next to **Open project**, opens a FLAC picker starting in `C:\Data\Audacity4\Flacs`. The selected mono or stereo FLAC is decoded to embedded 32-bit float audio at its original sample rate, saved to `C:\Data\Audacity4\Projects\<name>-import.aup4`, and opened in WillTrack. **Detect songs** runs automatically after successful conversion and project loading. Conversion/load errors stop that sequence. Review the detected splits before saving the processed mix. The FLAC is preserved. Existing import projects are never overwritten. Processing and later saves use the normal `<username>\<name>-import-<username>.aup4` working copy.
+**Convert flac to project**, next to **Open project**, opens a FLAC picker starting in `C:\Data\Audacity4\Flacs`. The selected mono or stereo FLAC is decoded to embedded 32-bit float audio at its original sample rate, saved to `C:\Data\Audacity4\Projects\<name>-import.aup4`, and opened in WillTrack. **Detect songs** runs automatically one second after successful conversion and project loading, just as it does after opening a source project. Conversion/load errors stop that sequence. Review the detected splits before saving the processed mix. The FLAC is preserved. Existing import projects are never overwritten. Processing and later saves use the normal `<username>\<name>-import-<username>.aup4` working copy.
 
 ## Checks
 
@@ -47,4 +59,12 @@ Tests cover binary metadata including Unicode and blobs, gap detection, stereo g
 
 Local audio, project files, research downloads, logs, and verification artifacts are excluded from Git.
 
-Working-copy suffixes and the user subfolder come from the current Windows username. Every output whose name matches `*-<username>*.*` is routed to the user subfolder, including timestamped versions and matching custom paths. Untagged custom output paths remain editable. Old `-will` projects and remembered paths remain readable; their next save uses `-<username>` in the user subfolder, preserving the old file.
+Working-copy suffixes and the user subfolder come from the current Windows username. Every output whose name matches `*-<username>*.*` is routed to the user subfolder, including timestamped versions and matching custom paths. Untagged custom output paths remain editable. Legacy `-will` output paths are recognized and routed to the new username layout. Processed outputs are not accepted as sources, including custom-named files identified by WillTrack metadata.
+
+The read-only **Source project** field always shows the selected unprocessed `.aup4` file and stays unchanged after saving. Username-tagged and legacy `-will` files are rejected as source selections. Renamed/custom processed outputs are rejected using their database metadata. The raw `-import.aup4` created by FLAC conversion is unprocessed source material and remains valid for the import/detect workflow. Generated outputs belong only in **Saves to** and the Audacity Open buttons.
+
+## Green volume sections
+
+Right-click the waveform/split editor at a source time to create a separate reduced-volume section beginning there. Defaults are **5 seconds** and **90% reduction** (the audio amplitude becomes 10% of its original value). Change **Duration (sec)** and **Reduction (%)** before creating another section. Both preferences and the sections themselves are remembered per source project between runs. Sections must fit completely inside the source.
+
+Green overlays mark these sections in the editor. Saving adds clip boundaries at their start/end and assigns Audacity's green clip color. They stay on the same song track and combine with any fade already covering that time; intersecting a fade does not restart its ramp. If multiple reduced-volume sections overlap, the strongest reduction applies rather than multiplying reductions. Shift-right-click a section to remove it, or choose **Clear green sections**. Source-time annotations remain correct when output songs are trimmed and moved to overlap.

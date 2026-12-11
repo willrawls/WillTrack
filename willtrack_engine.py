@@ -70,6 +70,20 @@ def has_state(connection):
     return bool(connection.execute("SELECT 1 FROM sqlite_master WHERE name='willtrack_state'").fetchone())
 
 
+def validate_source_project(path):
+    """Only unprocessed Audacity projects can be selected as source material."""
+    path = Path(path).resolve()
+    if path.suffix.lower()!='.aup4':
+        raise ValueError('Choose an original Audacity .aup4 source project')
+    if is_user_output(path) or re.search(r'-will(?:-\d{8}-\d{6}(?:-\d+)?)?$',path.stem,re.IGNORECASE):
+        raise ValueError('Choose the original source project, not a generated working copy')
+    with readonly(path) as connection:
+        if has_state(connection) or connection.execute("SELECT 1 FROM sqlite_master WHERE name IN ('willtrack_origin','willtrack_blocks')").fetchone():
+            raise ValueError('This file was processed by WillTrack. Choose the original source project')
+        metadata(connection)
+    return path
+
+
 def samples(connection, block):
     ident = int(block.get('blockid'))
     if ident <= 0:
@@ -126,17 +140,19 @@ def song_pieces(start, end, index, count, fade_seconds=2.):
     return pieces
 
 
-def make_piece(connection, track, clip, left, right, kind, song, shift=0.):
+def make_piece(connection, track, clip, left, right, kind, song, shift=0., *, fade_bounds=None, duck_gain=1., ducked=False):
     seq,rate,offset,start,end = clip_info(track,clip)
     visible_left,visible_right = max(left,start),min(right,end)
     if visible_right-visible_left < 1/rate:
         return None
     result = copy.deepcopy(clip)
-    result.set('name',f'{song:02d} — Song {song} — {kind}')
+    result.set('name',f'{song:02d} — Song {song} — {kind}'+(' — Volume reduced' if ducked else ''))
+    if ducked:
+        result.set('colorindex',7)  # Audacity 4's Green clip color.
     result.set('trimLeft',max(0.,visible_left-offset))
     result.set('trimRight',max(0.,offset+int(seq.get('numsamples'))/rate-visible_right))
     result.set('offset',offset+shift)
-    if kind == 'Body':
+    if kind == 'Body' and duck_gain==1.:
         return result
     new_seq = result.find('sequence')[0]
     for block in new_seq.find('waveblock'):
@@ -149,9 +165,13 @@ def make_piece(connection, track, clip, left, right, kind, song, shift=0.):
             continue
         values = samples(connection,block).copy()
         times = offset+(block_start+np.arange(len(values)))/rate
-        denominator = max(right-left-1/rate,1/rate)
-        gain = (times-left)/denominator if kind == 'Fade in' else (right-1/rate-times)/denominator
-        values *= np.clip(gain,0,1).astype(np.float32)
+        fade_left,fade_right = fade_bounds or (left,right)
+        denominator = max(fade_right-fade_left-1/rate,1/rate)
+        if kind=='Body':
+            gain = np.ones(len(values),dtype=np.float32)
+        else:
+            gain = (times-fade_left)/denominator if kind == 'Fade in' else (fade_right-1/rate-times)/denominator
+        values *= (np.clip(gain,0,1)*duck_gain).astype(np.float32)
         ident = insert_block(connection,values)
         block.set('blockid',ident)
         connection.execute('INSERT INTO willtrack_blocks VALUES (?)',(ident,))
@@ -160,16 +180,17 @@ def make_piece(connection, track, clip, left, right, kind, song, shift=0.):
 
 
 class Project:
-    def __init__(self, path):
+    def __init__(self, path, *, resume=True):
         requested = Path(path).resolve()
+        self.source_path = requested
         self.destination = working_path(requested)
         # Once the working copy exists, always continue from that copy.
-        self.path = self.destination if self.destination.exists() else requested
-        if self.path==requested and not is_user_output(requested) and not requested.stem.lower().endswith('-will'):
+        self.path = self.destination if resume and self.destination.exists() else requested
+        if resume and self.path==requested and not is_user_output(requested) and not requested.stem.lower().endswith('-will'):
             legacy = requested.with_name(requested.stem+'-will'+requested.suffix)
             if legacy.exists():
                 self.path = legacy
-        if self.path!=requested and requested.exists():
+        if resume and self.path!=requested and requested.exists():
             with readonly(requested) as c:
                 if has_state(c):
                     self.path = requested  # A custom-named managed copy owns its own saves.
@@ -306,13 +327,21 @@ class Project:
                 trimmed.append((max(left,first),min(right,last)))
         return trimmed
 
-    def save(self, cuts, progress=lambda s:None, *, trim_threshold_db=-42., overlap=4., fade_seconds=2.):
+    def save(self, cuts, progress=lambda s:None, *, trim_threshold_db=-42., overlap=4., fade_seconds=2., duck_regions=None):
         self.check()
         if not math.isfinite(overlap) or overlap<0 or not math.isfinite(fade_seconds) or fade_seconds<=0:
             raise ValueError('Overlap must be non-negative and fade duration must be positive')
         if trim_threshold_db is not None and (not math.isfinite(trim_threshold_db) or not -100<=trim_threshold_db<=0):
             raise ValueError('Trim threshold must be between -100 and 0 dB')
         cuts = sorted(float(x) for x in cuts)
+        ducks = []
+        for region in duck_regions or []:
+            if not isinstance(region,dict) or set(region)!= {'start','end','reduction'}:
+                raise ValueError('Invalid volume section')
+            a,b,reduction = (float(region[key]) for key in ('start','end','reduction'))
+            if not all(math.isfinite(v) for v in (a,b,reduction)) or a<self.start or b>self.end or b<=a or not 0<=reduction<=100:
+                raise ValueError('Volume sections must fit inside the source and reduce volume by 0 to 100 percent')
+            ducks.append((a,b,reduction))
         if any(not math.isfinite(x) for x in cuts) or any(b-a < .001 for a,b in zip([self.start]+cuts,cuts+[self.end])):
             raise ValueError('Split points must be unique and inside the recording')
         intervals = list(zip([self.start]+cuts,cuts+[self.end]))
@@ -363,10 +392,15 @@ class Project:
                             new_track.set('name',f'{song:02d} — Song {song}')
                             new_track.set('isSelected',0)
                             for left,right,kind in pieces[song-1]:
-                                for clip in track.find('waveclip'):
-                                    new_clip = make_piece(c,track,clip,left,right,kind,song,shifts[song-1])
-                                    if new_clip is not None:
-                                        new_track.children.append(new_clip)
+                                boundaries = sorted({left,right}|{point for a,b,reduction in ducks for point in (a,b) if left<point<right})
+                                for a,b in zip(boundaries,boundaries[1:]):
+                                    midpoint = (a+b)/2
+                                    reductions = [reduction for start,end,reduction in ducks if start<=midpoint<end]
+                                    gain = 1-max(reductions)/100 if reductions else 1.
+                                    for clip in track.find('waveclip'):
+                                        new_clip = make_piece(c,track,clip,a,b,kind,song,shifts[song-1],fade_bounds=(left,right),duck_gain=gain,ducked=bool(reductions))
+                                        if new_clip is not None:
+                                            new_track.children.append(new_clip)
                             if new_track.find('waveclip'):
                                 created.append(new_track)
                         if created:
