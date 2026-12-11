@@ -23,6 +23,6 @@ Issues = "https://github.com/willrawls/WillTrack/issues"
 willtrack = "willtrack:main"
 
 [tool.setuptools]
-py-modules = ["willtrack", "willtrack_engine", "willtrack_format", "willtrack_import", "willtrack_settings", "willtrack_desktop", "willtrack_paths"]
+py-modules = ["willtrack", "willtrack_engine", "willtrack_format", "willtrack_import", "willtrack_settings", "willtrack_desktop", "willtrack_paths", "willtrack_preview"]
 script-files = ["Start-WillTrack.ps1", "willtrack.py"]
 include-package-data = false

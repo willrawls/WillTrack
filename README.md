@@ -65,6 +65,8 @@ The read-only **Source project** field always shows the selected unprocessed `.a
 
 ## Green volume sections
 
+Hold **Shift** and left-click the waveform/split editor to hear the source audio from that point. Preview length uses the right-click **Duration (sec)** setting, and stops at the end of the recording if fewer seconds remain. It plays before WillTrack's volume reductions/fades so you can identify what you are silencing, and does not add or move song splits. A new preview replaces the previous one; changing source, detecting, saving or closing stops it. Preview uses Windows' built-in WAV playback, so no additional pip dependency is needed. Source realtime effects and clip envelopes are not rendered by the preview.
+
 Right-click the waveform/split editor at a source time to create a separate reduced-volume section beginning there. Defaults are **5 seconds** and **90% reduction** (the audio amplitude becomes 10% of its original value). Change **Duration (sec)** and **Reduction (%)** before creating another section. Both preferences and the sections themselves are remembered per source project between runs. Sections must fit completely inside the source.
 
 Green overlays mark these sections in the editor. Saving adds clip boundaries at their start/end and assigns Audacity's green clip color. They stay on the same song track and combine with any fade already covering that time; intersecting a fade does not restart its ramp. If multiple reduced-volume sections overlap, the strongest reduction applies rather than multiplying reductions. Shift-right-click a section to remove it, or choose **Clear green sections**. Source-time annotations remain correct when output songs are trimmed and moved to overlap.

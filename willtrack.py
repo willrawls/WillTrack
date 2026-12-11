@@ -2,6 +2,7 @@
 """WillTrack desktop application. Run with python willtrack.py [project.aup4]."""
 import queue
 import argparse
+import math
 import os
 from dataclasses import replace
 import threading
@@ -15,6 +16,7 @@ from willtrack_import import FLAC_DIRECTORY, convert_flac
 from willtrack_settings import Settings, load_settings, save_settings
 from willtrack_desktop import launch_audacity, restore_window, select_audacity, window_bounds
 from willtrack_paths import current_username
+from willtrack_preview import PreviewPlayer, create_preview
 
 
 def clock(seconds):
@@ -38,6 +40,8 @@ class App:
         self.root,self.project,self.levels,self.cuts = root,None,None,[]
         self.messages = queue.Queue()
         self.busy = False
+        self.preview_player = PreviewPlayer()
+        self.preview_timer = None
         preferences = load_settings()
         self.audacity_executable = preferences.audacity_executable
         self.window_placement = preferences.window_bounds
@@ -108,7 +112,7 @@ class App:
         self.canvas.bind('<Configure>',lambda e:self.draw())
         self.canvas.bind('<Button-1>',self.add_from_canvas)
         self.canvas.bind('<Button-3>',self.right_click_editor)
-        ttk.Label(frame,text='Left-click: song split. Right-click: green volume section. Shift-right-click: remove section. Times refer to the source.').pack(anchor='w')
+        ttk.Label(frame,text='Left-click: split. Shift-left-click: preview. Right-click: volume section. Shift-right-click: remove. Times refer to the source.').pack(anchor='w')
         tableframe = ttk.Frame(frame)
         tableframe.pack(fill='both',expand=True,pady=8)
         self.table = ttk.Treeview(tableframe,columns=('song','start','end','duration'),show='headings',selectmode='browse',height=5)
@@ -203,6 +207,7 @@ class App:
         if self.busy:
             messagebox.showinfo('Processing','Please wait for processing to finish before closing.')
         else:
+            self.stop_preview()
             self.cancel_auto_detection()
             self.remember_settings()
             self.root.destroy()
@@ -254,6 +259,7 @@ class App:
         self.root.after(100,self.poll)
 
     def browse(self):
+        self.stop_preview()
         self.cancel_auto_detection()
         path = filedialog.askopenfilename(initialdir=r'C:\data\Audacity4\Projects',filetypes=[('Audacity 4 projects','*.aup4')])
         if path:
@@ -270,6 +276,7 @@ class App:
             self.analyze()
 
     def load(self,path,auto_detect=True):
+        self.stop_preview()
         self.cancel_auto_detection()
         self.status.set('Reading project…')
         key = os.path.normcase(str(Path(path).resolve()))
@@ -319,6 +326,7 @@ class App:
             messagebox.showerror('Open in Audacity',str(error))
 
     def convert_flac(self):
+        self.stop_preview()
         self.cancel_auto_detection()
         path = filedialog.askopenfilename(parent=self.root,title='Convert flac to project',initialdir=str(FLAC_DIRECTORY),filetypes=[('FLAC audio','*.flac')])
         if path:
@@ -331,6 +339,7 @@ class App:
             self.run(lambda:convert_flac(path,progress=self.progress),lambda result:self.load(result,auto_detect=True))
 
     def analyze(self):
+        self.stop_preview()
         self.cancel_auto_detection()
         try:
             preferences = self.read_settings()
@@ -396,8 +405,45 @@ class App:
 
     def add_from_canvas(self,event):
         if self.project and not self.busy:
+            if event.state & 1:
+                self.preview_from_canvas(event)
+                return
             self.time.set(clock(self.project.start+event.x/self.canvas.winfo_width()*(self.project.end-self.project.start)))
             self.add_split()
+
+    def stop_preview(self):
+        if self.preview_timer is not None:
+            self.root.after_cancel(self.preview_timer)
+            self.preview_timer = None
+        self.preview_player.stop()
+
+    def preview_from_canvas(self,event):
+        if not self.project or self.busy:
+            return
+        try:
+            duration = float(self.duck_seconds.get())
+            if not math.isfinite(duration) or duration<=0:
+                raise ValueError('Enter a positive volume-section duration for the preview')
+            position = self.project.start+event.x/self.canvas.winfo_width()*(self.project.end-self.project.start)
+            if not self.project.start<=position<self.project.end:
+                raise ValueError('Choose a preview point inside the source')
+        except ValueError as error:
+            messagebox.showerror('Audio preview',str(error))
+            return
+        self.cancel_auto_detection()
+        self.stop_preview()
+        self.status.set(f'Preparing source preview at {clock(position)}…')
+        def ready(result):
+            path,seconds = result
+            try:
+                self.preview_player.play(path)
+                self.preview_timer = self.root.after(math.ceil(seconds*1000)+100,self.stop_preview)
+                self.status.set(f'Playing source audio: {clock(position)}–{clock(position+seconds)}')
+            except (OSError,RuntimeError) as error:
+                path.unlink(missing_ok=True)
+                self.status.set('Audio preview could not start')
+                messagebox.showerror('Audio preview',str(error))
+        self.run(lambda:create_preview(self.project,position,duration),ready)
 
     def remember_volume_sections(self):
         self.project_ducks[self.project_key] = [dict(region) for region in self.duck_regions]
@@ -459,6 +505,7 @@ class App:
             messagebox.showerror('Split time',str(error))
 
     def save(self):
+        self.stop_preview()
         self.cancel_auto_detection()
         try:
             self.project.set_destination(self.destination.get())

@@ -183,6 +183,7 @@ class Project:
     def __init__(self, path, *, resume=True):
         requested = Path(path).resolve()
         self.source_path = requested
+        self.source_stamp = stamp(requested) if requested.exists() else None
         self.destination = working_path(requested)
         # Once the working copy exists, always continue from that copy.
         self.path = self.destination if resume and self.destination.exists() else requested

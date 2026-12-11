@@ -15,3 +15,4 @@
 
 - After successful source open or FLAC import/load, wait one second before detecting songs. Cancel stale detection timers when changing source or starting another processing action.
 - Right-click marks a remembered source-time volume section: default five seconds, 90 percent amplitude reduction. Preserve fade ramps across new boundaries, use green clips (Audacity color index 7), and retain removal controls.
+- Shift-left-click previews original source audio for the configured right-click duration without editing song splits. Stop and clean up preview audio on replacement, source changes and shutdown.
