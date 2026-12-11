@@ -10,6 +10,7 @@ import numpy as np
 from willtrack_engine import Project, metadata, readonly, samples
 from willtrack_format import decode
 from willtrack_import import convert_flac
+from willtrack_paths import current_username
 
 
 @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'),'FFmpeg required')
@@ -17,6 +18,9 @@ class ImportTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
+        routing = patch('willtrack_paths.PROJECT_DIRECTORY',Path(self.temp.name)/'Projects')
+        routing.start()
+        self.addCleanup(routing.stop)
         self.folder = Path(self.temp.name)
 
     def flac(self, channels=2, frames=270001):
@@ -34,7 +38,7 @@ class ImportTests(unittest.TestCase):
                 self.assertEqual(target.name,'音楽 test-import.aup4')
                 project = Project(target)
                 self.assertAlmostEqual(project.end,len(expected)/48000)
-                self.assertEqual(project.destination.name,'音楽 test-import-will.aup4')
+                self.assertEqual(project.destination.name,f'音楽 test-import-{current_username()}.aup4')
                 with readonly(target) as c:
                     self.assertEqual(c.execute('PRAGMA integrity_check').fetchone()[0],'ok')
                     tracks = decode(*metadata(c)).find('wavetrack')

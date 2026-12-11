@@ -13,6 +13,7 @@ from willtrack_engine import Project
 from willtrack_import import FLAC_DIRECTORY, convert_flac
 from willtrack_settings import Settings, load_settings, save_settings
 from willtrack_desktop import launch_audacity, restore_window, select_audacity, window_bounds
+from willtrack_paths import current_username, route_output
 
 
 def clock(seconds):
@@ -114,7 +115,7 @@ class App:
             self.edit_buttons.append(button)
         actions = ttk.Frame(frame)
         actions.pack(fill='x',pady=(8,0))
-        self.save_button = ttk.Button(actions,text='Save -will Project',command=self.save)
+        self.save_button = ttk.Button(actions,text=f'Save -{current_username()} Project',command=self.save)
         self.save_button.pack(side='left')
         self.audacity_button = ttk.Button(actions,text='Open in Audacity',command=self.open_in_audacity)
         self.audacity_button.pack(side='left',padx=(8,0))
@@ -244,7 +245,14 @@ class App:
         key = os.path.normcase(str(Path(path).resolve()))
         remembered = self.project_destinations.get(key)
         def read_project():
-            project = Project(remembered if remembered and Path(remembered).is_file() else path)
+            candidate = path
+            if remembered:
+                routed = route_output(remembered)
+                if routed.is_file():
+                    candidate = routed
+                elif Path(remembered).is_file():
+                    candidate = remembered
+            project = Project(candidate)
             if remembered:
                 project.set_destination(remembered)
             return project

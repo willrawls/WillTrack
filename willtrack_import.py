@@ -11,9 +11,9 @@ import tempfile
 import numpy as np
 from willtrack_engine import insert_block
 from willtrack_format import Node, encode
+from willtrack_paths import PROJECT_DIRECTORY, route_output
 
 FLAC_DIRECTORY = Path(r'C:\Data\Audacity4\Flacs')
-PROJECT_DIRECTORY = Path(r'C:\Data\Audacity4\Projects')
 BLOCK_SAMPLES = 262144
 
 
@@ -28,7 +28,7 @@ def convert_flac(source, destination_directory=PROJECT_DIRECTORY, progress=lambd
     source = Path(source).resolve(strict=True)
     if source.suffix.lower() != '.flac':
         raise ValueError('Choose a .flac file')
-    destination = Path(destination_directory).resolve()/(source.stem+'-import.aup4')
+    destination = route_output(Path(destination_directory).resolve()/(source.stem+'-import.aup4'))
     if destination.exists():
         raise FileExistsError(f'{destination.name} already exists. Rename it or choose another FLAC; existing projects are preserved.')
     ffmpeg,ffprobe = shutil.which('ffmpeg'),shutil.which('ffprobe')

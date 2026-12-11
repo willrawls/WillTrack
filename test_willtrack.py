@@ -4,6 +4,8 @@ from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import patch
+from willtrack_paths import current_username, user_project_directory
 
 import numpy as np
 from willtrack_engine import Project, clip_info, insert_block, metadata, readonly, samples, working_path
@@ -42,6 +44,9 @@ class Tests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
+        routing = patch('willtrack_paths.PROJECT_DIRECTORY',Path(self.temp.name)/'Projects')
+        routing.start()
+        self.addCleanup(routing.stop)
         self.path = Path(self.temp.name)/'Recording.aup4'
         self.original = fixture(self.path)
 
@@ -162,8 +167,8 @@ class Tests(unittest.TestCase):
             Project(dest)
 
     def test_working_filename(self):
-        self.assertEqual(working_path(self.path).name,'Recording-will.aup4')
-        self.assertEqual(working_path(self.path.with_name('Recording-will.aup4')).name,'Recording-will.aup4')
+        self.assertEqual(working_path(self.path).name,f'Recording-{current_username()}.aup4')
+        self.assertEqual(working_path(self.path.with_name(f'Recording-{current_username()}.aup4')).name,f'Recording-{current_username()}.aup4')
 
 
 if __name__=='__main__':

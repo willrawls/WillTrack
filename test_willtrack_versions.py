@@ -10,11 +10,12 @@ from willtrack import App
 from willtrack_engine import Project, available_destination, metadata, readonly
 from willtrack_format import decode
 from willtrack_settings import Settings
+from willtrack_paths import current_username
 
 
 class VersionTests(unittest.TestCase):
     def test_existing_saves_preserved_and_same_second_collisions(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory() as folder, patch('willtrack_paths.PROJECT_DIRECTORY',Path(folder)/'Projects'):
             source = Path(folder)/'Recording.aup4'
             fixture(source)
             project = Project(source)
@@ -23,10 +24,10 @@ class VersionTests(unittest.TestCase):
             with patch('willtrack_engine.datetime') as clock:
                 clock.now.return_value = datetime(2026,12,11,14,30,12)
                 second = project.save([6.],overlap=1.)
-                self.assertEqual(second.name,'Recording-will-20261211-143012.aup4')
+                self.assertEqual(second.name,f'Recording-{current_username()}-20261211-143012.aup4')
                 second_bytes = second.read_bytes()
                 third = project.save([6.],overlap=2.)
-                self.assertEqual(third.name,'Recording-will-20261211-143012-2.aup4')
+                self.assertEqual(third.name,f'Recording-{current_username()}-20261211-143012-2.aup4')
             self.assertEqual(first.read_bytes(),before)
             self.assertEqual(second.read_bytes(),second_bytes)
             self.assertEqual(project.destination,third)
@@ -36,7 +37,7 @@ class VersionTests(unittest.TestCase):
             self.assertEqual(Project(third).destination,third)
 
     def test_unrelated_output_and_publication_race_are_preserved(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory() as folder, patch('willtrack_paths.PROJECT_DIRECTORY',Path(folder)/'Projects'):
             source = Path(folder)/'Original.aup4'
             fixture(source)
             project = Project(source)

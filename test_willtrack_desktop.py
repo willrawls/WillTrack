@@ -8,6 +8,7 @@ from test_willtrack import fixture
 from willtrack import App
 from willtrack_desktop import fit_rectangle, launch_audacity, select_audacity
 from willtrack_engine import Project
+from willtrack_paths import current_username, working_path
 from willtrack_settings import Settings, load_settings, save_settings
 
 
@@ -31,7 +32,7 @@ class PlacementTests(unittest.TestCase):
 
 class AudacityTests(unittest.TestCase):
     def test_selection_remembered_shift_reselect_and_cancel(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory() as folder, patch('willtrack_paths.PROJECT_DIRECTORY',Path(folder)/'Projects'):
             first,second = Path(folder)/'Audacity.exe',Path(folder)/'Audacity4.exe'
             first.touch()
             second.touch()
@@ -49,7 +50,7 @@ class AudacityTests(unittest.TestCase):
             self.assertIsNone(select_audacity(str(Path(folder)/'missing.exe'),choose))
 
     def test_launch_uses_argument_list_and_selected_project(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory() as folder, patch('willtrack_paths.PROJECT_DIRECTORY',Path(folder)/'Projects'):
             exe = Path(folder)/'Audacity with spaces.exe'
             project = Path(folder)/'My mix.aup4'
             exe.touch()
@@ -67,7 +68,7 @@ class AudacityTests(unittest.TestCase):
         app = Mock(busy=False)
         self.assertEqual(App.shift_open_in_audacity(app,Mock()),'break')
         app.open_in_audacity.assert_called_once_with(force_choose=True)
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory() as folder, patch('willtrack_paths.PROJECT_DIRECTORY',Path(folder)/'Projects'):
             exe,project = Path(folder)/'Audacity.exe',Path(folder)/'Mix.aup4'
             exe.touch()
             project.touch()
@@ -84,7 +85,7 @@ class AudacityTests(unittest.TestCase):
 
 class SaveDestinationTests(unittest.TestCase):
     def test_custom_output_resumes_and_never_overwrites_original(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory() as folder, patch('willtrack_paths.PROJECT_DIRECTORY',Path(folder)/'Projects'):
             source = Path(folder)/'Original.aup4'
             fixture(source)
             original = source.read_bytes()
@@ -103,7 +104,7 @@ class SaveDestinationTests(unittest.TestCase):
             self.assertEqual(source.read_bytes(),original)
 
     def test_remembered_destination_applies_only_to_that_project(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory() as folder, patch('willtrack_paths.PROJECT_DIRECTORY',Path(folder)/'Projects'):
             source = Path(folder)/'Original.aup4'
             other = Path(folder)/'Other.aup4'
             fixture(source)
@@ -120,10 +121,10 @@ class SaveDestinationTests(unittest.TestCase):
             self.assertEqual(app.project.destination,target)
             App.load(app,other)
             self.assertEqual(app.project.path,other)
-            self.assertEqual(app.project.destination,other.with_name('Other-will.aup4'))
+            self.assertEqual(app.project.destination,working_path(other))
 
     def test_settings_keep_window_launcher_and_project_paths(self):
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory() as folder, patch('willtrack_paths.PROJECT_DIRECTORY',Path(folder)/'Projects'):
             path = Path(folder)/'settings.json'
             settings = Settings(audacity_executable=r'C:\Apps\Audacity.exe',window_bounds=[-1500,20,1200,900],project_destinations={'source.aup4':'mix.aup4'})
             save_settings(settings,path)

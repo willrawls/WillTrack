@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 from test_willtrack import fixture
@@ -20,6 +21,9 @@ class MixTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
+        routing = patch('willtrack_paths.PROJECT_DIRECTORY',Path(self.temp.name)/'Projects')
+        routing.start()
+        self.addCleanup(routing.stop)
         self.source = Path(self.temp.name)/'Music.aup4'
         fixture(self.source)
 

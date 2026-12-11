@@ -14,13 +14,7 @@ import uuid
 
 import numpy as np
 from willtrack_format import Node, decode, encode
-
-
-def working_path(path):
-    path = Path(path).resolve()
-    if path.suffix.lower() != '.aup4':
-        raise ValueError('Choose an Audacity .aup4 project')
-    return path if path.stem.lower().endswith('-will') else path.with_name(path.stem+'-will'+path.suffix)
+from willtrack_paths import is_user_output, route_output, working_path
 
 
 def available_destination(path):
@@ -171,6 +165,10 @@ class Project:
         self.destination = working_path(requested)
         # Once the working copy exists, always continue from that copy.
         self.path = self.destination if self.destination.exists() else requested
+        if self.path==requested and not is_user_output(requested) and not requested.stem.lower().endswith('-will'):
+            legacy = requested.with_name(requested.stem+'-will'+requested.suffix)
+            if legacy.exists():
+                self.path = legacy
         if self.path!=requested and requested.exists():
             with readonly(requested) as c:
                 if has_state(c):
@@ -181,7 +179,7 @@ class Project:
             dictionary, document = metadata(c)
             self.current_digest = digest(dictionary,document)
             if has_state(c):
-                self.destination = self.path
+                self.destination = route_output(self.path)
                 d, doc, saved_hash, saved_cuts = c.execute('SELECT base_dict,base_doc,saved_hash,cuts FROM willtrack_state WHERE id=1').fetchone()
                 if saved_hash != self.current_digest:
                     raise ValueError('Audacity changed the working copy since WillTrack last saved it. Its edits are preserved; automatic rebuilding is disabled.')
@@ -196,7 +194,7 @@ class Project:
             else:
                 self.root = decode(dictionary,document)
                 self.cuts = []
-                if not self.path.stem.lower().endswith('-will'):
+                if not self.path.stem.lower().endswith('-will') and not is_user_output(self.path):
                     self.origin_path = self.path
         self.base_dict, self.base_doc = encode(self.root)
         self.tracks = self.root.find('wavetrack')
@@ -221,6 +219,9 @@ class Project:
         if not str(value).strip() or not path.is_absolute() or path.suffix.lower()!='.aup4':
             raise ValueError('Enter a full save path ending in .aup4')
         path = path.resolve()
+        if self.origin_path is not None and path==self.origin_path:
+            raise ValueError('The save path cannot overwrite the original project')
+        path = route_output(path)
         if self.origin_path is not None and path==self.origin_path:
             raise ValueError('The save path cannot overwrite the original project')
         return path
