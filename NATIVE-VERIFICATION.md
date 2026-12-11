@@ -11,3 +11,9 @@ WillTrack then split that project at four seconds and wrote its `-will.aup4` wor
 The automated suite also passed all 11 tests, covering actual fade samples, first/last-song exceptions, mono/stereo FLAC fidelity, import dialog handoff, source integrity, rollback, repeated saves, and refusal to overwrite existing imports.
 
 This was a synthetic compatibility and playback check; it does not establish that automatic silence detection finds the intended musical boundaries in every recording. Test audio, project databases, logs, and local verification output are excluded from the repository.
+
+## Trim and overlap update
+
+The subsequent mixing update passed 18 automated tests, including success-only automatic detection after import, stereo-aware edge trimming, configurable fades, exact overlap, repeat-save stability, failure rollback, and preferences reloaded by a fresh Python process. A hidden Tkinter startup check loaded the new controls with defaults of trim enabled, -42 dB trim threshold, four-second overlap and two-second fades.
+
+A separate 16-second stereo test FLAC contained near-silence in its first/last half-second and a one-second quiet gap at the midpoint. Detection found the split at eight seconds. Saving trimmed the quiet edges before making fade clips, yielding two approximately seven-second songs. The first occupied output time 0 to 7 seconds; the second occupied approximately 3 to 10 seconds, with a four-second overlap. SQLite integrity returned `ok`. Audacity opened this working copy and displayed both linked stereo tracks, their separate fade/body clips, and the intended overlapping positions. This update intentionally moves output tracks; the earlier original-position test above describes the previous behavior.

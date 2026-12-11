@@ -9,6 +9,7 @@ from pathlib import Path
 
 from willtrack_engine import Project
 from willtrack_import import FLAC_DIRECTORY, convert_flac
+from willtrack_settings import Settings, load_settings, save_settings
 
 
 def clock(seconds):
@@ -32,6 +33,7 @@ class App:
         self.root,self.project,self.levels,self.cuts = root,None,None,[]
         self.messages = queue.Queue()
         self.busy = False
+        preferences = load_settings()
         root.title('WillTrack — Audacity song splitter')
         root.geometry(f'{min(1200,root.winfo_screenwidth()-80)}x{min(920,root.winfo_screenheight()-100)}')
         root.minsize(900,740)
@@ -42,7 +44,7 @@ class App:
         frame = ttk.Frame(root,padding=18)
         frame.pack(fill='both',expand=True)
         ttk.Label(frame,text='WillTrack',font=('Segoe UI',22,'bold')).pack(anchor='w')
-        ttk.Label(frame,text='One song per track · Separate 2-second fade clips at song transitions · Original project preserved').pack(anchor='w',pady=(0,16))
+        ttk.Label(frame,text='One song per track · Trim quiet edges · Separate fade clips · Overlapping transitions').pack(anchor='w',pady=(0,16))
         pathbar = ttk.Frame(frame)
         pathbar.pack(fill='x')
         self.path = tk.StringVar()
@@ -55,17 +57,25 @@ class App:
         ttk.Label(frame,textvariable=self.destination,wraplength=1000).pack(anchor='w',pady=8)
         settings = ttk.Frame(frame)
         settings.pack(fill='x',pady=8)
-        self.threshold,self.gap,self.minimum = tk.StringVar(value='-42'),tk.StringVar(value='1.0'),tk.StringVar(value='20')
+        self.threshold,self.gap,self.minimum = [tk.StringVar(value=f'{v:g}') for v in (preferences.threshold_db,preferences.gap,preferences.minimum_song)]
         for title,var in [('Silence threshold (dB)',self.threshold),('Minimum gap (sec)',self.gap),('Minimum song (sec)',self.minimum)]:
             ttk.Label(settings,text=title).pack(side='left',padx=(0,5))
             ttk.Entry(settings,textvariable=var,width=7).pack(side='left',padx=(0,16))
         self.analyze_button = ttk.Button(settings,text='Detect songs',command=self.analyze)
         self.analyze_button.pack(side='right')
+        mixing = ttk.Frame(frame)
+        mixing.pack(fill='x',pady=(0,8))
+        self.trim_silence = tk.BooleanVar(value=preferences.trim_silence)
+        ttk.Checkbutton(mixing,text='Trim near-silence',variable=self.trim_silence).pack(side='left',padx=(0,12))
+        self.trim_threshold,self.overlap,self.fade = [tk.StringVar(value=f'{v:g}') for v in (preferences.trim_threshold_db,preferences.overlap,preferences.fade_seconds)]
+        for title,var in [('Trim threshold (dB)',self.trim_threshold),('Overlap (sec)',self.overlap),('Fade clips (sec)',self.fade)]:
+            ttk.Label(mixing,text=title).pack(side='left',padx=(0,5))
+            ttk.Entry(mixing,textvariable=var,width=7).pack(side='left',padx=(0,16))
         self.canvas = tk.Canvas(frame,height=155,background='#17212b',highlightthickness=0)
         self.canvas.pack(fill='x',pady=8)
         self.canvas.bind('<Configure>',lambda e:self.draw())
         self.canvas.bind('<Button-1>',self.add_from_canvas)
-        ttk.Label(frame,text='Click the overview to add a split. Select a song below to adjust its start time. Times stay on the original timeline.').pack(anchor='w')
+        ttk.Label(frame,text='Split times refer to the source. Saving trims quiet edges and moves songs to overlap. Click the overview to add a split.').pack(anchor='w')
         tableframe = ttk.Frame(frame)
         tableframe.pack(fill='both',expand=True,pady=8)
         self.table = ttk.Treeview(tableframe,columns=('song','start','end','duration'),show='headings',selectmode='browse',height=5)
@@ -93,11 +103,32 @@ class App:
         ttk.Label(frame,textvariable=self.status,wraplength=1000).pack(anchor='w',pady=(12,0))
         self.root.after(100,self.poll)
         self.controls()
+        self.settings_timer = None
+        for var in (self.threshold,self.gap,self.minimum,self.trim_silence,self.trim_threshold,self.overlap,self.fade):
+            var.trace_add('write',self.settings_changed)
+
+    def read_settings(self):
+        return Settings(threshold_db=float(self.threshold.get()),gap=float(self.gap.get()),minimum_song=float(self.minimum.get()),trim_silence=self.trim_silence.get(),trim_threshold_db=float(self.trim_threshold.get()),overlap=float(self.overlap.get()),fade_seconds=float(self.fade.get())).validate()
+
+    def settings_changed(self,*args):
+        if self.settings_timer is not None:
+            self.root.after_cancel(self.settings_timer)
+        self.settings_timer = self.root.after(500,self.remember_settings)
+
+    def remember_settings(self):
+        self.settings_timer = None
+        try:
+            save_settings(self.read_settings())
+        except ValueError:
+            pass  # Keep the last valid settings while a number is being edited.
+        except OSError as error:
+            self.status.set(f'Could not remember settings: {error}')
 
     def close(self):
         if self.busy:
             messagebox.showinfo('Processing','Please wait for processing to finish before closing.')
         else:
+            self.remember_settings()
             self.root.destroy()
 
     def controls(self):
@@ -144,7 +175,7 @@ class App:
         if path:
             self.load(path)
 
-    def load(self,path):
+    def load(self,path,auto_detect=False):
         self.status.set('Reading project…')
         def loaded(project):
             self.project = project
@@ -154,26 +185,34 @@ class App:
             self.refresh()
             self.controls()
             self.status.set('Project opened. Detect songs, then review the split points before saving.')
+            if auto_detect:
+                self.analyze()
         self.run(lambda:Project(path),loaded)
 
     def convert_flac(self):
         path = filedialog.askopenfilename(parent=self.root,title='Convert flac to project',initialdir=str(FLAC_DIRECTORY),filetypes=[('FLAC audio','*.flac')])
         if path:
+            try:
+                save_settings(self.read_settings())
+            except (ValueError,OSError) as error:
+                messagebox.showerror('Settings',str(error))
+                return
             self.status.set('Converting FLAC to Audacity project…')
-            self.run(lambda:convert_flac(path,progress=self.progress),self.load)
+            self.run(lambda:convert_flac(path,progress=self.progress),lambda result:self.load(result,auto_detect=True))
 
     def analyze(self):
         try:
-            values = [float(v.get()) for v in (self.threshold,self.gap,self.minimum)]
-        except ValueError:
-            messagebox.showerror('Settings','Enter numeric detection settings.')
+            preferences = self.read_settings()
+            save_settings(preferences)
+        except (ValueError,OSError) as error:
+            messagebox.showerror('Settings',str(error))
             return
         self.status.set('Analyzing audio…')
         def done(result):
             self.cuts,self.levels,self.step = result
             self.refresh()
             self.status.set(f'Detected {len(self.cuts)+1} songs. Review and adjust splits; continuous mixes may need manual splits.')
-        self.run(lambda:self.project.analyze(*values,progress=self.progress),done)
+        self.run(lambda:self.project.analyze(preferences.threshold_db,preferences.gap,preferences.minimum_song,progress=self.progress),done)
 
     def refresh(self):
         self.cuts.sort()
@@ -254,12 +293,18 @@ class App:
             messagebox.showerror('Split time',str(error))
 
     def save(self):
+        try:
+            preferences = self.read_settings()
+            save_settings(preferences)
+        except (ValueError,OSError) as error:
+            messagebox.showerror('Settings',str(error))
+            return
         cuts = self.cuts.copy()
         self.status.set('Saving working project…')
         def done(path):
             self.path.set(str(path))
             self.status.set(f'Saved {len(cuts)+1} songs with fades to {path.name}')
-        self.run(lambda:self.project.save(cuts,progress=self.progress),done)
+        self.run(lambda:self.project.save(cuts,progress=self.progress,trim_threshold_db=preferences.trim_threshold_db if preferences.trim_silence else None,overlap=preferences.overlap,fade_seconds=preferences.fade_seconds),done)
 
 
 if __name__=='__main__':

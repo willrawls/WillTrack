@@ -61,7 +61,7 @@ class Tests(unittest.TestCase):
         cuts,_,_ = project.analyze(-42, .8,2)
         self.assertEqual(len(cuts),1)
         self.assertAlmostEqual(cuts[0],6,places=2)
-        dest = project.save(cuts)
+        dest = project.save(cuts,trim_threshold_db=None,overlap=0)
         with readonly(dest) as c:
             result = decode(*metadata(c))
             tracks = result.find('wavetrack')
@@ -94,8 +94,8 @@ class Tests(unittest.TestCase):
         reopened = Project(self.path)
         self.assertEqual(reopened.path,dest)
         self.assertEqual(reopened.cuts,cuts)
-        reopened.save([4.,8.])
-        reopened.save([4.,8.])
+        reopened.save([4.,8.],trim_threshold_db=None,overlap=0)
+        reopened.save([4.,8.],trim_threshold_db=None,overlap=0)
         with readonly(dest) as c:
             self.assertEqual(len(decode(*metadata(c)).find('wavetrack')),6)
             self.assertEqual([len(t.find('waveclip')) for t in decode(*metadata(c)).find('wavetrack')],[2]*6)
@@ -104,7 +104,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(self.path.read_bytes()).hexdigest(),original_hash)
 
     def test_single_song_has_no_splits_or_fades(self):
-        dest = Project(self.path).save([])
+        dest = Project(self.path).save([],trim_threshold_db=None,overlap=0)
         with readonly(dest) as c:
             tracks = decode(*metadata(c)).find('wavetrack')
             self.assertEqual(len(tracks),2)
@@ -116,7 +116,7 @@ class Tests(unittest.TestCase):
                 self.assertEqual(clips[0].find('sequence')[0],self.original.find('wavetrack')[int(track.get('channel'))].find('waveclip')[0].find('sequence')[0])
 
     def test_interior_song_has_two_exact_fades_and_body(self):
-        dest = Project(self.path).save([3.,9.])
+        dest = Project(self.path).save([3.,9.],trim_threshold_db=None,overlap=0)
         with readonly(dest) as c:
             tracks = decode(*metadata(c)).find('wavetrack')
             for track in tracks[2:4]:
@@ -131,29 +131,29 @@ class Tests(unittest.TestCase):
                     expected = np.linspace(0,amplitude,hi-lo) if clip==clips[0] else np.linspace(amplitude,0,hi-lo)
                     np.testing.assert_allclose(values[lo:hi],expected,atol=1e-7)
         with self.assertRaisesRegex(ValueError,'too short'):
-            Project(self.path).save([5.,7.])
+            Project(self.path).save([5.,7.],trim_threshold_db=None,overlap=0)
 
     def test_transaction_rollback_on_failure(self):
         project = Project(self.path)
-        dest = project.save([6.])
+        dest = project.save([6.],trim_threshold_db=None,overlap=0)
         before = dest.read_bytes()
         def fail(message):
             if 'song 2/' in message:
                 raise RuntimeError('Simulated failure')
         with self.assertRaises(RuntimeError):
-            project.save([4.,8.],progress=fail)
+            project.save([4.,8.],progress=fail,trim_threshold_db=None,overlap=0)
         self.assertEqual(dest.read_bytes(),before)
 
     def test_rejects_invalid_splits_recovery_and_external_changes(self):
         project = Project(self.path)
         for cuts in ([-1.],[13.],[6.,6.],[float('nan')]):
             with self.assertRaises(ValueError):
-                project.save(cuts)
+                project.save(cuts,trim_threshold_db=None,overlap=0)
         Path(str(self.path)+'-wal').touch()
         with self.assertRaises(ValueError):
             Project(self.path)
         Path(str(self.path)+'-wal').unlink()
-        dest = project.save([6.])
+        dest = project.save([6.],trim_threshold_db=None,overlap=0)
         with closing(sqlite3.connect(dest)) as c, c:
             root = decode(*metadata(c))
             root.set('name','Edited in Audacity')

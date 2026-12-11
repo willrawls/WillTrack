@@ -96,26 +96,26 @@ def clip_info(track, clip):
     return seq, rate, offset, start, end
 
 
-def song_pieces(start, end, index, count):
+def song_pieces(start, end, index, count, fade_seconds=2.):
     """Actual clip boundaries; only internal song transitions receive fades."""
     fade_in, fade_out = index > 0, index < count-1
-    if end-start < 2*(fade_in+fade_out)-1e-9:
-        raise ValueError(f'Song {index+1} is too short for separate 2-second fade clips; adjust its splits')
+    if end-start < fade_seconds*(fade_in+fade_out)-1e-9:
+        raise ValueError(f'Song {index+1} is too short for separate {fade_seconds:g}-second fade clips; adjust its splits or fade duration')
     pieces = []
     left, right = start, end
     if fade_in:
-        pieces.append((start,start+2.,'Fade in'))
-        left += 2.
+        pieces.append((start,start+fade_seconds,'Fade in'))
+        left += fade_seconds
     if fade_out:
-        right -= 2.
+        right -= fade_seconds
     if right-left > 1e-9:
         pieces.append((left,right,'Body'))
     if fade_out:
-        pieces.append((end-2.,end,'Fade out'))
+        pieces.append((end-fade_seconds,end,'Fade out'))
     return pieces
 
 
-def make_piece(connection, track, clip, left, right, kind, song):
+def make_piece(connection, track, clip, left, right, kind, song, shift=0.):
     seq,rate,offset,start,end = clip_info(track,clip)
     visible_left,visible_right = max(left,start),min(right,end)
     if visible_right-visible_left < 1/rate:
@@ -124,6 +124,7 @@ def make_piece(connection, track, clip, left, right, kind, song):
     result.set('name',f'{song:02d} — Song {song} — {kind}')
     result.set('trimLeft',max(0.,visible_left-offset))
     result.set('trimRight',max(0.,offset+int(seq.get('numsamples'))/rate-visible_right))
+    result.set('offset',offset+shift)
     if kind == 'Body':
         return result
     new_seq = result.find('sequence')[0]
@@ -229,13 +230,62 @@ class Project:
                 cuts.append(midpoint)
         return cuts, levels, step
 
-    def save(self, cuts, progress=lambda s:None):
+    def trim_intervals(self, intervals, threshold_db, progress=lambda s:None):
+        """Find audible edges across every channel, before creating fade clips."""
+        threshold = 10**(threshold_db/20)
+        trimmed = []
+        with readonly(self.path) as c:
+            for index,(left,right) in enumerate(intervals,1):
+                progress(f'Trimming near-silence: song {index}/{len(intervals)}')
+                first,last = math.inf,-math.inf
+                for track in self.tracks:
+                    for clip in track.find('waveclip'):
+                        seq,rate,offset,start,end = clip_info(track,clip)
+                        a,b = max(left,start),min(right,end)
+                        if b<=a:
+                            continue
+                        for block in seq.find('waveblock'):
+                            block_start = int(block.get('start'))
+                            length = int(block.get('length',0))
+                            if length and (offset+(block_start+length)/rate<=a or offset+block_start/rate>=b):
+                                continue
+                            values = samples(c,block)
+                            lo = max(0,math.ceil((a-offset)*rate-1e-7)-block_start)
+                            hi = min(len(values),math.ceil((b-offset)*rate-1e-7)-block_start)
+                            audible = np.flatnonzero(np.abs(values[lo:hi])>=threshold)
+                            if len(audible):
+                                first = min(first,offset+(block_start+lo+int(audible[0]))/rate)
+                                last = max(last,offset+(block_start+lo+int(audible[-1])+1)/rate)
+                if not math.isfinite(first):
+                    raise ValueError(f'Song {index} contains only near-silence at {threshold_db:g} dB; adjust the trim threshold or splits')
+                trimmed.append((max(left,first),min(right,last)))
+        return trimmed
+
+    def save(self, cuts, progress=lambda s:None, *, trim_threshold_db=-42., overlap=4., fade_seconds=2.):
         self.check()
+        if not math.isfinite(overlap) or overlap<0 or not math.isfinite(fade_seconds) or fade_seconds<=0:
+            raise ValueError('Overlap must be non-negative and fade duration must be positive')
+        if trim_threshold_db is not None and (not math.isfinite(trim_threshold_db) or not -100<=trim_threshold_db<=0):
+            raise ValueError('Trim threshold must be between -100 and 0 dB')
         cuts = sorted(float(x) for x in cuts)
         if any(not math.isfinite(x) for x in cuts) or any(b-a < .001 for a,b in zip([self.start]+cuts,cuts+[self.end])):
             raise ValueError('Split points must be unique and inside the recording')
         intervals = list(zip([self.start]+cuts,cuts+[self.end]))
-        pieces = [song_pieces(a,b,i,len(intervals)) for i,(a,b) in enumerate(intervals)]
+        if trim_threshold_db is not None:
+            intervals = self.trim_intervals(intervals,trim_threshold_db,progress)
+            self.check()
+        pieces = [song_pieces(a,b,i,len(intervals),fade_seconds) for i,(a,b) in enumerate(intervals)]
+        shifts = []
+        output_end = None
+        previous_duration = None
+        for index,(a,b) in enumerate(intervals):
+            duration = b-a
+            if index and overlap>=min(previous_duration,duration):
+                raise ValueError(f'Overlap must be shorter than both adjacent songs (transition {index} to {index+1}); reduce overlap or adjust splits')
+            output_start = self.start if output_end is None else output_end-overlap
+            shifts.append(output_start-a)
+            output_end = output_start+duration
+            previous_duration = duration
         initial = self.path != self.destination
         if initial and self.destination.exists():
             raise ValueError('A working copy appeared on disk. Reopen it to continue safely.')
@@ -268,7 +318,7 @@ class Project:
                             new_track.set('isSelected',0)
                             for left,right,kind in pieces[song-1]:
                                 for clip in track.find('waveclip'):
-                                    new_clip = make_piece(c,track,clip,left,right,kind,song)
+                                    new_clip = make_piece(c,track,clip,left,right,kind,song,shifts[song-1])
                                     if new_clip is not None:
                                         new_track.children.append(new_clip)
                             if new_track.find('waveclip'):

@@ -78,19 +78,49 @@ class ImportTests(unittest.TestCase):
 class ButtonTests(unittest.TestCase):
     def test_dialog_defaults_and_success_opens_imported_project(self):
         from willtrack import App
+        from willtrack_settings import Settings
         app = Mock()
+        app.read_settings.return_value = Settings()
         result = Path(r'C:\Data\Audacity4\Projects\song-import.aup4')
         app.run.side_effect = lambda job,done:done(job())
-        with patch('willtrack.filedialog.askopenfilename',return_value='song.flac') as dialog,patch('willtrack.convert_flac',return_value=result) as converter:
+        with patch('willtrack.save_settings'),patch('willtrack.filedialog.askopenfilename',return_value='song.flac') as dialog,patch('willtrack.convert_flac',return_value=result) as converter:
             App.convert_flac(app)
             self.assertEqual(dialog.call_args.kwargs['initialdir'],r'C:\Data\Audacity4\Flacs')
             converter.assert_called_once_with('song.flac',progress=app.progress)
-            app.load.assert_called_once_with(result)
+            app.load.assert_called_once_with(result,auto_detect=True)
         app.reset_mock()
         with patch('willtrack.filedialog.askopenfilename',return_value=''),patch('willtrack.convert_flac') as converter:
             App.convert_flac(app)
             converter.assert_not_called()
             app.run.assert_not_called()
+
+    def test_successful_import_load_triggers_detection_but_failed_load_does_not(self):
+        from willtrack import App
+        app = Mock()
+        project = Mock(cuts=[])
+        project.path = Path('song-import.aup4')
+        project.destination = Path('song-import-will.aup4')
+        app.run.side_effect = lambda job,done:done(job())
+        with patch('willtrack.Project',return_value=project):
+            App.load(app,'song-import.aup4',auto_detect=True)
+            app.analyze.assert_called_once_with()
+        app.analyze.reset_mock()
+        with patch('willtrack.Project',side_effect=ValueError('Invalid project')):
+            with self.assertRaises(ValueError):
+                App.load(app,'bad.aup4',auto_detect=True)
+        app.analyze.assert_not_called()
+
+    def test_failed_conversion_does_not_open_or_detect(self):
+        from willtrack import App
+        from willtrack_settings import Settings
+        app = Mock()
+        app.read_settings.return_value = Settings()
+        app.run.side_effect = lambda job,done:done(job())
+        with patch('willtrack.save_settings'),patch('willtrack.filedialog.askopenfilename',return_value='bad.flac'),patch('willtrack.convert_flac',side_effect=ValueError('Bad FLAC')):
+            with self.assertRaises(ValueError):
+                App.convert_flac(app)
+        app.load.assert_not_called()
+        app.analyze.assert_not_called()
 
 
 if __name__=='__main__':
