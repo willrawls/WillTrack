@@ -97,6 +97,7 @@ class ButtonTests(unittest.TestCase):
     def test_successful_import_load_triggers_detection_but_failed_load_does_not(self):
         from willtrack import App
         app = Mock()
+        app.project_destinations = {}
         project = Mock(cuts=[])
         project.path = Path('song-import.aup4')
         project.destination = Path('song-import-will.aup4')

@@ -154,19 +154,33 @@ class Project:
         self.destination = working_path(requested)
         # Once the working copy exists, always continue from that copy.
         self.path = self.destination if self.destination.exists() else requested
+        if self.path!=requested and requested.exists():
+            with readonly(requested) as c:
+                if has_state(c):
+                    self.path = requested  # A custom-named managed copy owns its own saves.
         self.file_stamp = stamp(self.path)
+        self.origin_path = None
         with readonly(self.path) as c:
             dictionary, document = metadata(c)
             self.current_digest = digest(dictionary,document)
             if has_state(c):
+                self.destination = self.path
                 d, doc, saved_hash, saved_cuts = c.execute('SELECT base_dict,base_doc,saved_hash,cuts FROM willtrack_state WHERE id=1').fetchone()
                 if saved_hash != self.current_digest:
                     raise ValueError('Audacity changed the working copy since WillTrack last saved it. Its edits are preserved; automatic rebuilding is disabled.')
                 self.root = decode(d,doc)
                 self.cuts = [float(x) for x in saved_cuts.split(',') if x]
+                if c.execute("SELECT 1 FROM sqlite_master WHERE name='willtrack_origin'").fetchone():
+                    row = c.execute('SELECT source_path FROM willtrack_origin WHERE id=1').fetchone()
+                    if row and row[0]:
+                        self.origin_path = Path(row[0]).resolve()
+                elif self.path.stem.lower().endswith('-will'):
+                    self.origin_path = self.path.with_name(self.path.stem[:-5]+self.path.suffix)
             else:
                 self.root = decode(dictionary,document)
                 self.cuts = []
+                if not self.path.stem.lower().endswith('-will'):
+                    self.origin_path = self.path
         self.base_dict, self.base_doc = encode(self.root)
         self.tracks = self.root.find('wavetrack')
         if not self.tracks:
@@ -184,6 +198,19 @@ class Project:
             raise ValueError('No audio clips in project')
         self.start = min(x[3] for x in infos)
         self.end = max(x[4] for x in infos)
+
+    def validate_destination(self, value):
+        path = Path(value).expanduser()
+        if not str(value).strip() or not path.is_absolute() or path.suffix.lower()!='.aup4':
+            raise ValueError('Enter a full save path ending in .aup4')
+        path = path.resolve()
+        if self.origin_path is not None and path==self.origin_path:
+            raise ValueError('The save path cannot overwrite the original project')
+        return path
+
+    def set_destination(self, value):
+        self.destination = self.validate_destination(value)
+        return self.destination
 
     def check(self):
         ensure_closed(self.path)
@@ -287,12 +314,14 @@ class Project:
             output_end = output_start+duration
             previous_duration = duration
         initial = self.path != self.destination
+        self.validate_destination(self.destination)
         if initial and self.destination.exists():
             raise ValueError('A working copy appeared on disk. Reopen it to continue safely.')
         temp = self.destination.with_name(self.destination.name+'.'+uuid.uuid4().hex+'.tmp') if initial else self.destination
         try:
             if initial:
                 progress('Creating working copy; large projects can take a minute…')
+                self.destination.parent.mkdir(parents=True,exist_ok=True)
                 shutil.copyfile(self.path,temp)
                 self.check()
             c = sqlite3.connect(temp)
@@ -342,6 +371,8 @@ class Project:
                 c.execute('DELETE FROM autosave')
                 c.execute('CREATE TABLE IF NOT EXISTS willtrack_state (id INTEGER PRIMARY KEY,base_dict BLOB,base_doc BLOB,saved_hash TEXT,cuts TEXT)')
                 c.execute('INSERT OR REPLACE INTO willtrack_state VALUES (1,?,?,?,?)',(self.base_dict,self.base_doc,digest(dictionary,document),','.join(map(str,cuts))))
+                c.execute('CREATE TABLE IF NOT EXISTS willtrack_origin (id INTEGER PRIMARY KEY, source_path TEXT)')
+                c.execute('INSERT OR REPLACE INTO willtrack_origin VALUES (1,?)',(str(self.origin_path) if self.origin_path is not None else None,))
                 if c.execute('PRAGMA quick_check').fetchone()[0]!='ok':
                     raise ValueError('SQLite verification failed')
                 c.commit()

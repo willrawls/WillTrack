@@ -11,6 +11,8 @@ python -m pip install -r requirements.txt
 .\Start-WillTrack.ps1
 # Or open a project directly:
 .\Start-WillTrack.ps1 -ProjectPath 'C:\Data\Audacity4\Projects\Recording.aup4'
+# Return the PowerShell prompt immediately, without a console window:
+Start-Process pythonw.exe -ArgumentList '"C:\Data\code\local\WillTrack\willtrack.py"'
 ```
 
 Close the project in Audacity first. Open it in WillTrack, choose **Detect songs**, review the waveform and song table, then **Save -will project**. Click the waveform to add splits or enter seconds, `MM:SS`, or `HH:MM:SS`. Select a song after the first to move or remove its start split. Lower the silence threshold (more negative) to require quieter gaps; increase the minimum gap to avoid splitting musical pauses. Detection uses peak level in 20 ms windows across all channels; it is not musical song recognition. Continuous DJ mixes need manual split points. Open the saved working project in Audacity after saving.
@@ -18,6 +20,12 @@ Close the project in Audacity first. Open it in WillTrack, choose **Detect songs
 **Trim near-silence**, **Trim threshold (dB)**, **Overlap (sec)** and **Fade clips (sec)** control the saved mix. Trimming uses the first and last above-threshold sample across all channels so stereo stays aligned. Set overlap to zero for songs placed end-to-end; turn trimming off to retain quiet edges. Source overview and split-table times remain source times. Saved tracks are packed from the original recording start with each next song starting the chosen overlap before the previous song ends. The overlap must be shorter than both adjacent songs. Songs need enough remaining audio for their fade pieces; impossible settings stop the save with an explanation instead of silently shortening durations.
 
 All detection and mixing settings are remembered in `%APPDATA%\WillTrack\settings.json`. Valid edits are saved automatically after a short pause and before processing or closing. Invalid values do not replace the last valid preferences. Settings are outside the repository. Saving again always uses the stored baseline, so trim, movement and fades do not compound.
+
+The **Saves to** field is editable. Enter a full `.aup4` output path; WillTrack remembers it separately for each source project, including across restarts. Once that output exists, reopening the source resumes that copy. Custom output names continue saving to the same file. Existing unrelated destination files are not overwritten, and the original project path is protected even after reopening a custom-named working copy.
+
+**Open in Audacity**, immediately after **Save -will Project**, opens the selected saved output. The small **Open** button beside **Saves to** does the same thing. On first use, or when the remembered executable no longer exists, a file picker asks for the Audacity program `.exe`. Its selection is remembered. Hold **Shift** while clicking either button to choose an executable again. Canceling the picker leaves the previous selection intact. Open buttons are enabled when the output file exists and no processing is underway.
+
+Window position and size are remembered too. Startup restores the outer window rectangle within a single monitor's usable work area, including the title bar and borders. Any off-screen edge is corrected; disconnected monitors and negative monitor coordinates are handled. A window larger than the available work area is shrunk to fit when possible. Minimized/maximized states do not replace the last normal placement.
 
 All original sample blocks remain in the working database; only blocks touched by fades are copied. Fade samples are 32-bit float. Existing clip envelopes and track effects are retained. A private state table keeps the baseline metadata so changing split points and saving again does not compound fades. Later opens of the original automatically resume the existing working copy. Saves use SQLite transactions; the first working copy is staged under a temporary filename before publication.
 

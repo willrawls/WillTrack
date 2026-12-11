@@ -1,5 +1,5 @@
 """Validated per-user settings, stored outside projects and Git."""
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 import json
 import math
 import os
@@ -20,9 +20,12 @@ class Settings:
     trim_threshold_db: float = -42.
     overlap: float = 4.
     fade_seconds: float = 2.
+    audacity_executable: str = ''
+    window_bounds: list | None = None
+    project_destinations: dict = field(default_factory=dict)
 
     def validate(self):
-        numeric = [v for k,v in asdict(self).items() if k!='trim_silence']
+        numeric = [getattr(self,k) for k in ('threshold_db','gap','minimum_song','trim_threshold_db','overlap','fade_seconds')]
         if any(isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) for v in numeric):
             raise ValueError('Settings must contain finite numbers')
         if not isinstance(self.trim_silence,bool):
@@ -31,6 +34,12 @@ class Settings:
             raise ValueError('Silence thresholds must be between -100 and 0 dB')
         if self.gap<.02 or self.minimum_song<=0 or self.overlap<0 or self.fade_seconds<=0:
             raise ValueError('Gap must be at least 0.02 seconds; song and fade durations must be positive; overlap cannot be negative')
+        if not isinstance(self.audacity_executable,str):
+            raise ValueError('Audacity executable must be a file path')
+        if self.window_bounds is not None and (not isinstance(self.window_bounds,list) or len(self.window_bounds)!=4 or any(type(v) is not int for v in self.window_bounds) or min(self.window_bounds[2:])<=0):
+            raise ValueError('Window placement must contain x, y, width and height')
+        if not isinstance(self.project_destinations,dict) or any(not isinstance(k,str) or not isinstance(v,str) for k,v in self.project_destinations.items()):
+            raise ValueError('Project destinations must map source paths to save paths')
         return self
 
 

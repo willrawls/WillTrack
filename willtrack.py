@@ -1,5 +1,7 @@
 """WillTrack desktop application. Run with python willtrack.py [project.aup4]."""
 import queue
+import os
+from dataclasses import replace
 import sys
 import threading
 import tkinter as tk
@@ -10,6 +12,7 @@ from pathlib import Path
 from willtrack_engine import Project
 from willtrack_import import FLAC_DIRECTORY, convert_flac
 from willtrack_settings import Settings, load_settings, save_settings
+from willtrack_desktop import launch_audacity, restore_window, select_audacity, window_bounds
 
 
 def clock(seconds):
@@ -29,11 +32,16 @@ def parse_time(value):
 
 
 class App:
-    def __init__(self, root):
+    def __init__(self, root, restore_placement=True):
         self.root,self.project,self.levels,self.cuts = root,None,None,[]
         self.messages = queue.Queue()
         self.busy = False
         preferences = load_settings()
+        self.audacity_executable = preferences.audacity_executable
+        self.window_placement = preferences.window_bounds
+        self.project_destinations = preferences.project_destinations.copy()
+        self.project_key = None
+        self.restoring_window = restore_placement
         root.title('WillTrack — Audacity song splitter')
         root.geometry(f'{min(1200,root.winfo_screenwidth()-80)}x{min(920,root.winfo_screenheight()-100)}')
         root.minsize(900,740)
@@ -53,8 +61,15 @@ class App:
         self.open_button.pack(side='left',padx=(8,0))
         self.convert_button = ttk.Button(pathbar,text='Convert flac to project',command=self.convert_flac)
         self.convert_button.pack(side='left',padx=(8,0))
-        self.destination = tk.StringVar(value='Choose an .aup4 project to begin.')
-        ttk.Label(frame,textvariable=self.destination,wraplength=1000).pack(anchor='w',pady=8)
+        destination_bar = ttk.Frame(frame)
+        destination_bar.pack(fill='x',pady=8)
+        ttk.Label(destination_bar,text='Saves to:').pack(side='left',padx=(0,8))
+        self.destination = tk.StringVar()
+        self.destination_entry = ttk.Entry(destination_bar,textvariable=self.destination)
+        self.destination_entry.pack(side='left',fill='x',expand=True)
+        self.destination_open_button = ttk.Button(destination_bar,text='Open',width=5,command=self.open_in_audacity)
+        self.destination_open_button.pack(side='left',padx=(8,0))
+        self.destination_open_button.bind('<Shift-Button-1>',self.shift_open_in_audacity)
         settings = ttk.Frame(frame)
         settings.pack(fill='x',pady=8)
         self.threshold,self.gap,self.minimum = [tk.StringVar(value=f'{v:g}') for v in (preferences.threshold_db,preferences.gap,preferences.minimum_song)]
@@ -97,8 +112,13 @@ class App:
             button = ttk.Button(edit,text=title,command=command)
             button.pack(side='left',padx=(0,8))
             self.edit_buttons.append(button)
-        self.save_button = ttk.Button(edit,text='Save -will project',command=self.save)
-        self.save_button.pack(side='right')
+        actions = ttk.Frame(frame)
+        actions.pack(fill='x',pady=(8,0))
+        self.save_button = ttk.Button(actions,text='Save -will Project',command=self.save)
+        self.save_button.pack(side='left')
+        self.audacity_button = ttk.Button(actions,text='Open in Audacity',command=self.open_in_audacity)
+        self.audacity_button.pack(side='left',padx=(8,0))
+        self.audacity_button.bind('<Shift-Button-1>',self.shift_open_in_audacity)
         self.status = tk.StringVar(value='Ready')
         ttk.Label(frame,textvariable=self.status,wraplength=1000).pack(anchor='w',pady=(12,0))
         self.root.after(100,self.poll)
@@ -106,9 +126,40 @@ class App:
         self.settings_timer = None
         for var in (self.threshold,self.gap,self.minimum,self.trim_silence,self.trim_threshold,self.overlap,self.fade):
             var.trace_add('write',self.settings_changed)
+        self.destination.trace_add('write',self.destination_changed)
+        root.bind('<Configure>',self.window_configured,add='+')
+        if restore_placement:
+            root.after(0,self.restore_placement)
+
+    def restore_placement(self):
+        try:
+            self.window_placement = restore_window(self.root,self.window_placement)
+        except OSError as error:
+            self.status.set(f'Could not restore window position: {error}')
+            self.root.deiconify()
+        finally:
+            self.restoring_window = False
+
+    def window_configured(self,event):
+        if event.widget is self.root and not self.restoring_window and self.root.state()=='normal':
+            try:
+                self.window_placement = window_bounds(self.root)
+                self.settings_changed()
+            except OSError:
+                pass
+
+    def destination_changed(self,*args):
+        if self.project and self.project_key:
+            try:
+                path = self.project.validate_destination(self.destination.get())
+                self.project_destinations[self.project_key] = str(path)
+                self.settings_changed()
+            except ValueError:
+                pass  # Do not remember an incomplete path while it is being edited.
+        self.controls()
 
     def read_settings(self):
-        return Settings(threshold_db=float(self.threshold.get()),gap=float(self.gap.get()),minimum_song=float(self.minimum.get()),trim_silence=self.trim_silence.get(),trim_threshold_db=float(self.trim_threshold.get()),overlap=float(self.overlap.get()),fade_seconds=float(self.fade.get())).validate()
+        return Settings(threshold_db=float(self.threshold.get()),gap=float(self.gap.get()),minimum_song=float(self.minimum.get()),trim_silence=self.trim_silence.get(),trim_threshold_db=float(self.trim_threshold.get()),overlap=float(self.overlap.get()),fade_seconds=float(self.fade.get()),audacity_executable=self.audacity_executable,window_bounds=self.window_placement,project_destinations=self.project_destinations.copy()).validate()
 
     def settings_changed(self,*args):
         if self.settings_timer is not None:
@@ -118,11 +169,17 @@ class App:
     def remember_settings(self):
         self.settings_timer = None
         try:
-            save_settings(self.read_settings())
+            try:
+                preferences = self.read_settings()
+            except ValueError:
+                preferences = replace(load_settings(),audacity_executable=self.audacity_executable,window_bounds=self.window_placement,project_destinations=self.project_destinations.copy())
+            save_settings(preferences)
+            return True
         except ValueError:
-            pass  # Keep the last valid settings while a number is being edited.
+            return False
         except OSError as error:
             self.status.set(f'Could not remember settings: {error}')
+            return False
 
     def close(self):
         if self.busy:
@@ -136,6 +193,13 @@ class App:
         self.convert_button.configure(state='disabled' if self.busy else 'normal')
         for button in [self.analyze_button,self.save_button]+self.edit_buttons:
             button.configure(state='normal' if self.project and not self.busy else 'disabled')
+        self.destination_entry.configure(state='normal' if self.project and not self.busy else 'disabled')
+        try:
+            can_open = bool(self.project and not self.busy and self.destination.get() and Path(self.destination.get()).is_file())
+        except OSError:
+            can_open = False
+        for button in (self.audacity_button,self.destination_open_button):
+            button.configure(state='normal' if can_open else 'disabled')
 
     def run(self, job, done):
         self.busy = True
@@ -177,17 +241,49 @@ class App:
 
     def load(self,path,auto_detect=False):
         self.status.set('Reading project…')
+        key = os.path.normcase(str(Path(path).resolve()))
+        remembered = self.project_destinations.get(key)
+        def read_project():
+            project = Project(remembered if remembered and Path(remembered).is_file() else path)
+            if remembered:
+                project.set_destination(remembered)
+            return project
         def loaded(project):
             self.project = project
+            self.project_key = key
             self.path.set(str(project.path))
-            self.destination.set('Saves to: '+str(project.destination))
+            self.destination.set(str(project.destination))
             self.cuts,self.levels = project.cuts.copy(),None
             self.refresh()
             self.controls()
             self.status.set('Project opened. Detect songs, then review the split points before saving.')
             if auto_detect:
                 self.analyze()
-        self.run(lambda:Project(path),loaded)
+        self.run(read_project,loaded)
+
+    def shift_open_in_audacity(self,event):
+        self.open_in_audacity(force_choose=True)
+        return 'break'
+
+    def open_in_audacity(self,force_choose=False):
+        if self.busy or not self.project:
+            return
+        try:
+            target = self.project.validate_destination(self.destination.get())
+            if not target.is_file():
+                raise ValueError('Save the project before opening it in Audacity')
+            def choose():
+                current = Path(self.audacity_executable) if self.audacity_executable else None
+                return filedialog.askopenfilename(parent=self.root,title='Where is the Audacity program file?',initialdir=str(current.parent) if current else r'C:\Program Files',filetypes=[('Windows programs','*.exe')])
+            executable = select_audacity(self.audacity_executable,choose,force=force_choose)
+            if executable is None:
+                return
+            launch_audacity(executable,target)
+            self.audacity_executable = str(executable)
+            if self.remember_settings():
+                self.status.set(f'Opened {target.name} in Audacity')
+        except (ValueError,OSError) as error:
+            messagebox.showerror('Open in Audacity',str(error))
 
     def convert_flac(self):
         path = filedialog.askopenfilename(parent=self.root,title='Convert flac to project',initialdir=str(FLAC_DIRECTORY),filetypes=[('FLAC audio','*.flac')])
@@ -294,6 +390,8 @@ class App:
 
     def save(self):
         try:
+            self.project.set_destination(self.destination.get())
+            self.project_destinations[self.project_key] = str(self.project.destination)
             preferences = self.read_settings()
             save_settings(preferences)
         except (ValueError,OSError) as error:
@@ -303,12 +401,16 @@ class App:
         self.status.set('Saving working project…')
         def done(path):
             self.path.set(str(path))
+            self.project_destinations[os.path.normcase(str(Path(path).resolve()))] = str(path)
+            self.remember_settings()
+            self.controls()
             self.status.set(f'Saved {len(cuts)+1} songs with fades to {path.name}')
         self.run(lambda:self.project.save(cuts,progress=self.progress,trim_threshold_db=preferences.trim_threshold_db if preferences.trim_silence else None,overlap=preferences.overlap,fade_seconds=preferences.fade_seconds),done)
 
 
 if __name__=='__main__':
     root = tk.Tk()
+    root.withdraw()
     app = App(root)
     if len(sys.argv)>1:
         root.after(100,lambda:app.load(sys.argv[1]))

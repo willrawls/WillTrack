@@ -1,6 +1,7 @@
 # WillTrack development
 
-- Preserve original Audacity projects and FLAC files. Save processed edits only to the corresponding `-will.aup4` working copy.
+- Preserve original Audacity projects and FLAC files. Save processed edits only to the selected working-copy output (default `-will.aup4`), remember the path per source project, and protect the original even when resuming a custom-named output.
+- Remember normal window bounds and fit the entire startup window inside a monitor's usable work area. Both Audacity Open buttons use the saved executable selection; Shift-click prompts for a new executable.
 - Trim near-silence at song edges before creating separate fade-in clips after the first song and fade-out clips before the last song. Default fade duration is two seconds and adjacent songs overlap by four seconds. Keep stereo channels linked. Source split times stay fixed; output tracks move to implement the overlap. Mixing and detection settings are user-editable and persist between runs.
 - Run `python -m unittest -v` and `git diff --check` after changes.
 - Commit and push completed project changes after each prompt. Do not create empty commits for prompts that do not change files. Never force-push or include unrelated changes or local audio/data.
