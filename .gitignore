@@ -1,0 +1,15 @@
+__pycache__/
+research/
+verification/
+*.tmp
+*.aup4
+*.aup4-*
+*.aup3
+*.aup3-*
+*.flac
+*.wav
+*.mp3
+*.log
+.env
+.env.*
+.venv/

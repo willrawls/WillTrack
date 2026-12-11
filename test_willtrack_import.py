@@ -1,0 +1,97 @@
+import hashlib
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+import numpy as np
+from willtrack_engine import Project, metadata, readonly, samples
+from willtrack_format import decode
+from willtrack_import import convert_flac
+
+
+@unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe'),'FFmpeg required')
+class ImportTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.folder = Path(self.temp.name)
+
+    def flac(self, channels=2, frames=270001):
+        source = self.folder/'音楽 test.flac'
+        values = ((np.arange(frames*channels,dtype=np.int32)%30001)-15000).astype('<i2').reshape(-1,channels)
+        subprocess.run([shutil.which('ffmpeg'),'-v','error','-f','s16le','-ar','48000','-ac',str(channels),'-i','pipe:0','-c:a','flac',str(source)],input=values.tobytes(),check=True,capture_output=True,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        return source,values
+
+    def test_mono_and_stereo_audio_roundtrip_with_unicode(self):
+        for channels in (1,2):
+            with self.subTest(channels=channels):
+                source,expected = self.flac(channels)
+                before = hashlib.sha256(source.read_bytes()).hexdigest()
+                target = convert_flac(source,self.folder/'Projects')
+                self.assertEqual(target.name,'音楽 test-import.aup4')
+                project = Project(target)
+                self.assertAlmostEqual(project.end,len(expected)/48000)
+                self.assertEqual(project.destination.name,'音楽 test-import-will.aup4')
+                with readonly(target) as c:
+                    self.assertEqual(c.execute('PRAGMA integrity_check').fetchone()[0],'ok')
+                    tracks = decode(*metadata(c)).find('wavetrack')
+                    self.assertEqual(len(tracks),channels)
+                    for channel,track in enumerate(tracks):
+                        self.assertEqual(track.get('rate'),48000.)
+                        sequence = track.find('waveclip')[0].find('sequence')[0]
+                        self.assertEqual(len(sequence.find('waveblock')),2)
+                        actual = np.concatenate([samples(c,block) for block in sequence.find('waveblock')])
+                        np.testing.assert_array_equal(actual,expected[:,channel].astype(np.float32)/32768)
+                self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(),before)
+                target.unlink()
+                source.unlink()
+
+    def test_existing_project_preserved_and_failures_cleaned_up(self):
+        source,_ = self.flac(frames=1000)
+        projects = self.folder/'Projects'
+        target = convert_flac(source,projects)
+        before = target.read_bytes()
+        with self.assertRaises(FileExistsError):
+            convert_flac(source,projects)
+        self.assertEqual(target.read_bytes(),before)
+        target.unlink()
+        def fail(message):
+            if 'decoded' in message:
+                raise RuntimeError('Simulated conversion interruption')
+        with self.assertRaisesRegex(RuntimeError,'interruption'):
+            convert_flac(source,projects,progress=fail)
+        self.assertEqual(list(projects.iterdir()),[])
+        source.write_bytes(b'invalid FLAC')
+        with self.assertRaises(ValueError):
+            convert_flac(source,projects)
+        self.assertEqual(list(projects.iterdir()),[])
+
+    def test_multichannel_rejected(self):
+        source,_ = self.flac(channels=3,frames=1000)
+        with self.assertRaisesRegex(ValueError,'mono or stereo'):
+            convert_flac(source,self.folder/'Projects')
+
+
+class ButtonTests(unittest.TestCase):
+    def test_dialog_defaults_and_success_opens_imported_project(self):
+        from willtrack import App
+        app = Mock()
+        result = Path(r'C:\Data\Audacity4\Projects\song-import.aup4')
+        app.run.side_effect = lambda job,done:done(job())
+        with patch('willtrack.filedialog.askopenfilename',return_value='song.flac') as dialog,patch('willtrack.convert_flac',return_value=result) as converter:
+            App.convert_flac(app)
+            self.assertEqual(dialog.call_args.kwargs['initialdir'],r'C:\Data\Audacity4\Flacs')
+            converter.assert_called_once_with('song.flac',progress=app.progress)
+            app.load.assert_called_once_with(result)
+        app.reset_mock()
+        with patch('willtrack.filedialog.askopenfilename',return_value=''),patch('willtrack.convert_flac') as converter:
+            App.convert_flac(app)
+            converter.assert_not_called()
+            app.run.assert_not_called()
+
+
+if __name__=='__main__':
+    unittest.main()
