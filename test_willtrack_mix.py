@@ -48,7 +48,7 @@ class MixTests(unittest.TestCase):
                 expected = np.linspace(.5,0,16000) if 'Fade out' in fade.get('name') else np.linspace(0,.5,16000)
                 np.testing.assert_allclose(values[lo:hi],expected,atol=1e-7)
         # Save again from the original baseline; timing/fades must not accumulate.
-        Project(dest).save([6.])
+        dest = Project(dest).save([6.])
         with readonly(dest) as c:
             self.assertEqual(self.ranges(decode(*metadata(c)).find('wavetrack')[2]),[(1.5,3.5),(3.5,7.)])
         self.assertEqual(hashlib.sha256(self.source.read_bytes()).hexdigest(),before)

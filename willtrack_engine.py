@@ -2,9 +2,11 @@
 from __future__ import annotations
 import copy
 from contextlib import contextmanager
+from datetime import datetime
 import hashlib
 import math
 import os
+import re
 from pathlib import Path
 import shutil
 import sqlite3
@@ -19,6 +21,21 @@ def working_path(path):
     if path.suffix.lower() != '.aup4':
         raise ValueError('Choose an Audacity .aup4 project')
     return path if path.stem.lower().endswith('-will') else path.with_name(path.stem+'-will'+path.suffix)
+
+
+def available_destination(path):
+    """Preserve an existing output and choose a local-time version name."""
+    path = Path(path)
+    if not path.exists():
+        return path
+    stem = re.sub(r'-\d{8}-\d{6}(?:-\d+)?$','',path.stem)
+    timestamp = datetime.now().strftime('%Y%m%d-%H%M%S')
+    candidate = path.with_name(f'{stem}-{timestamp}{path.suffix}')
+    counter = 2
+    while candidate.exists():
+        candidate = path.with_name(f'{stem}-{timestamp}-{counter}{path.suffix}')
+        counter += 1
+    return candidate
 
 
 def ensure_closed(path):
@@ -313,15 +330,14 @@ class Project:
             shifts.append(output_start-a)
             output_end = output_start+duration
             previous_duration = duration
-        initial = self.path != self.destination
-        self.validate_destination(self.destination)
-        if initial and self.destination.exists():
-            raise ValueError('A working copy appeared on disk. Reopen it to continue safely.')
-        temp = self.destination.with_name(self.destination.name+'.'+uuid.uuid4().hex+'.tmp') if initial else self.destination
+        requested_destination = self.validate_destination(self.destination)
+        destination = available_destination(requested_destination)
+        initial = self.path != destination
+        temp = destination.with_name(destination.name+'.'+uuid.uuid4().hex+'.tmp') if initial else destination
         try:
             if initial:
                 progress('Creating working copy; large projects can take a minute…')
-                self.destination.parent.mkdir(parents=True,exist_ok=True)
+                destination.parent.mkdir(parents=True,exist_ok=True)
                 shutil.copyfile(self.path,temp)
                 self.check()
             c = sqlite3.connect(temp)
@@ -384,7 +400,13 @@ class Project:
             if initial:
                 self.check()
                 # Windows rename refuses to overwrite a destination created concurrently.
-                os.rename(temp,self.destination)
+                while True:
+                    try:
+                        os.rename(temp,destination)
+                        break
+                    except FileExistsError:
+                        destination = available_destination(destination)
+            self.destination = destination
             self.path = self.destination
             self.file_stamp = stamp(self.path)
             self.current_digest = digest(dictionary,document)

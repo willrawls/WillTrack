@@ -401,6 +401,8 @@ class App:
         self.status.set('Saving working project…')
         def done(path):
             self.path.set(str(path))
+            self.project_destinations[self.project_key] = str(path)
+            self.destination.set(str(path))
             self.project_destinations[os.path.normcase(str(Path(path).resolve()))] = str(path)
             self.remember_settings()
             self.controls()

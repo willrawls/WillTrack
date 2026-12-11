@@ -94,8 +94,8 @@ class Tests(unittest.TestCase):
         reopened = Project(self.path)
         self.assertEqual(reopened.path,dest)
         self.assertEqual(reopened.cuts,cuts)
-        reopened.save([4.,8.],trim_threshold_db=None,overlap=0)
-        reopened.save([4.,8.],trim_threshold_db=None,overlap=0)
+        dest = reopened.save([4.,8.],trim_threshold_db=None,overlap=0)
+        dest = reopened.save([4.,8.],trim_threshold_db=None,overlap=0)
         with readonly(dest) as c:
             self.assertEqual(len(decode(*metadata(c)).find('wavetrack')),6)
             self.assertEqual([len(t.find('waveclip')) for t in decode(*metadata(c)).find('wavetrack')],[2]*6)
