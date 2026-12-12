@@ -15,7 +15,9 @@
 
 - After successful source open or FLAC import/load, wait one second before detecting songs. Cancel stale detection timers when changing source or starting another processing action.
 - Middle-click marks a remembered source-time volume section: default five seconds, 90 percent amplitude reduction. Preserve fade ramps across new boundaries, use green clips (Audacity color index 7), and retain removal controls.
-- Right-click previews original source audio for the configured right-click duration without editing song splits. Stop and clean up preview audio on replacement, source changes and shutdown.
+- Right-click uses a dedicated Windows WinMM wave-audio device with checked playback state and previews original source audio for the configured right-click duration without editing song splits. Stop and clean up preview audio on replacement, source changes and shutdown.
 
-- Keep the main waveform/song workspace and categorized right Properties pane, menu actions with visible shortcuts, and a single bottom Notes area. Dark Owl is the default; remember the Light Owl/Dark Owl choice.
+- Keep a full-width split editor above a lower Songs/Notes column and compact categorized Properties pane. Use small property fonts, dense rows, eight-second tooltips and menu actions with visible shortcuts. Dark Owl is the default; remember the Light Owl/Dark Owl choice.
 - Mouse mapping: left adds yellow, middle adds green, right previews, Shift-left removes yellow/green. Keep hit testing aligned with horizontal zoom/pan; Ctrl+wheel and Ctrl+plus/minus zoom, Ctrl+0 fits.
+
+- Maintain wtrack.py as the separate console entry point. Accept conventional flags and legacy NoSplit / Property X=Y / Output path / Open syntax. Reuse GUI preferences, safe source validation and output naming/versioning. CLI property overrides are per-run and must not silently change saved GUI preferences.

@@ -24,6 +24,24 @@ class HelpWorkspaceTests(unittest.TestCase):
             self.root.after_cancel(timer)
         self.root.destroy()
 
+    def test_compact_layout_and_eight_second_property_hints(self):
+        from unittest.mock import Mock
+        from willtrack_ui import ToolTip
+        widget = Mock()
+        tip = ToolTip(widget,'Relevant help',self.app)
+        tip.enter()
+        widget.after.assert_called_once_with(8000,tip.show)
+        self.root.deiconify()
+        self.root.geometry('1200x900')
+        self.root.update()
+        self.root.update_idletasks()
+        self.assertGreater(self.app.canvas.winfo_width(),1100)
+        self.assertGreater(self.app.property_canvas.winfo_rooty(),self.app.canvas.winfo_rooty()+self.app.canvas.winfo_height())
+        self.assertAlmostEqual(self.app.notes.winfo_width(),self.app.table.winfo_width(),delta=3)
+        self.assertEqual(self.app.source_entry.cget('style'),'Property.TEntry')
+        property_tips = [tip for tip in self.app.tooltips if tip.widget is self.app.source_entry]
+        self.assertEqual(property_tips[0].delay,8000)
+
     def test_toolbar_shares_action_routing_and_busy_state(self):
         button = self.app.toolbar_buttons['import_project']
         command = Mock()

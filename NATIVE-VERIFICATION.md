@@ -35,3 +35,7 @@ New tests verify the one-second detection scheduling and stale/busy guards, five
 ## Workspace facelift
 
 The facelift passed 55 automated tests, including cursor-anchored zoom math, scrolled click-to-time mapping, yellow/green removal, shortcut focus guards, menu enablement and remembered theme selection. A native Tkinter check exercised both Dark Owl and Light Owl, confirmed the Properties pane was on the right and Notes below the workspace, generated left/middle/right/Shift-left canvas events after zooming and scrolling, and verified menu/shortcut registration and clear-green behavior with no callback errors. Playback and settings writes were mocked during that check. The Dark Owl layout was also inspected visually with a real source waveform; overlapping time labels found during review were corrected using measured label spacing.
+
+## Compact workspace and CLI (0.4.0)
+
+The native review loaded CrazyStuff01.aup4 read-only, detected songs and displayed a full-width waveform above compact Songs/Notes and Properties columns. A real right-click reached the dedicated WinMM device in `playing` mode with no Tk callback errors. Device state confirms playback started; acoustic output was not independently measured. Regression tests cover eight-second hint scheduling, layout bounds, CLI flag/keyword parsing, actual fixture saves, original integrity, timestamp versions, FLAC conversion sequencing and opening the result.

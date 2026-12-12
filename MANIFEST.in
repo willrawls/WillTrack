@@ -3,3 +3,6 @@ include README.md
 include requirements.txt
 include test_willtrack*.py
 exclude go.ps1
+
+include wtrack.py
+include test_wtrack.py

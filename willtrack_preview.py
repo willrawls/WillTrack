@@ -1,4 +1,6 @@
 """Bounded source-audio previews using Windows' built-in WAV playback."""
+import ctypes
+import uuid
 import math
 import os
 from pathlib import Path
@@ -78,25 +80,57 @@ def create_preview(project, start, duration):
 
 
 class PreviewPlayer:
+    """Dedicated WinMM wave-audio device with checked playback commands.
+
+    Unlike PlaySound, this owns a playback device and reports device failures
+    instead of relying on Windows' shared sound-event playback channel.
+    """
     def __init__(self):
         self.path = None
+        self.alias = 'willtrack_'+uuid.uuid4().hex
+        self._api = None
+
+    def _command(self,command):
+        if self._api is None:
+            self._api = ctypes.WinDLL('winmm')
+            self._api.mciSendStringW.argtypes = [ctypes.c_wchar_p,ctypes.c_wchar_p,ctypes.c_uint,ctypes.c_void_p]
+            self._api.mciSendStringW.restype = ctypes.c_uint
+            self._api.mciGetErrorStringW.argtypes = [ctypes.c_uint,ctypes.c_wchar_p,ctypes.c_uint]
+            self._api.mciGetErrorStringW.restype = ctypes.c_int
+        result = ctypes.create_unicode_buffer(512)
+        error = self._api.mciSendStringW(command,result,len(result),None)
+        if error:
+            self._api.mciGetErrorStringW(error,result,len(result))
+            raise RuntimeError(f'Windows audio: {result.value or error}')
+        return result.value
 
     def play(self,path):
-        import winsound
         self.stop()
         self.path = Path(path)
+        opened = False
         try:
-            winsound.PlaySound(str(path),winsound.SND_FILENAME|winsound.SND_ASYNC|winsound.SND_NODEFAULT)
+            self._command(f'open "{self.path.resolve()}" type waveaudio alias {self.alias}')
+            opened = True
+            self._command(f'play {self.alias} from 0')
+            if self._command(f'status {self.alias} mode').lower()!='playing':
+                raise RuntimeError('Windows audio did not enter playback mode. Check the default playback device and volume mixer.')
         except BaseException:
-            self.stop()
+            if opened:
+                self.stop()
+            else:
+                self.path.unlink(missing_ok=True)
+                self.path = None
             raise
 
     def stop(self):
         if self.path is not None:
-            import winsound
-            winsound.PlaySound(None,0)
             try:
-                self.path.unlink(missing_ok=True)
-            except OSError:
-                pass
-            self.path = None
+                self._command(f'close {self.alias}')
+            except RuntimeError:
+                pass  # A removed device must not prevent cleanup or shutdown.
+            finally:
+                try:
+                    self.path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+                self.path = None

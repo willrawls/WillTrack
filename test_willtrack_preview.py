@@ -45,13 +45,12 @@ class PreviewTests(unittest.TestCase):
                 preview_samples(project,start,duration)
 
     def test_player_replaces_previous_audio_and_cleans_files(self):
-        import winsound
         first = Path(self.temp.name)/'first.wav'
         second = Path(self.temp.name)/'second.wav'
         first.touch()
         second.touch()
         player = PreviewPlayer()
-        with patch('winsound.PlaySound') as play:
+        with patch.object(player,'_command',side_effect=lambda command:'playing' if command.startswith('status') else '') as play:
             player.play(first)
             player.play(second)
             self.assertFalse(first.exists())
@@ -59,7 +58,27 @@ class PreviewTests(unittest.TestCase):
             player.stop()
             self.assertFalse(second.exists())
             self.assertIsNone(player.path)
-            self.assertEqual(play.call_args.args,(None,0))
+            self.assertEqual(play.call_args.args,(f'close {player.alias}',))
+            self.assertEqual(sum(call.args[0].startswith('play ') for call in play.call_args_list),2)
+
+    def test_playback_failures_report_and_remove_temporary_audio(self):
+        path = Path(self.temp.name)/'failed.wav'
+        path.touch()
+        player = PreviewPlayer()
+        with patch.object(player,'_command',side_effect=RuntimeError('No audio device')):
+            with self.assertRaisesRegex(RuntimeError,'No audio device'):
+                player.play(path)
+        self.assertFalse(path.exists())
+        self.assertIsNone(player.path)
+
+    def test_stopped_device_is_not_reported_as_playing(self):
+        path = Path(self.temp.name)/'stopped.wav'
+        path.touch()
+        player = PreviewPlayer()
+        with patch.object(player,'_command',return_value='stopped'):
+            with self.assertRaisesRegex(RuntimeError,'did not enter playback'):
+                player.play(path)
+        self.assertFalse(path.exists())
 
 
 class PreviewEditorTests(unittest.TestCase):

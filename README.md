@@ -65,7 +65,7 @@ The read-only **Source project** field always shows the selected unprocessed `.a
 
 ## Green volume sections
 
-Right-click the waveform/split editor to hear the source audio from that point. Preview length uses the Properties → Volume & Preview **Section / preview · sec** setting, and stops at the end of the recording if fewer seconds remain. It plays before WillTrack's volume reductions/fades so you can identify what you are silencing, and does not add or move song splits. A new preview replaces the previous one; changing source, detecting, saving or closing stops it. Preview uses Windows' built-in WAV playback, so no additional pip dependency is needed. Source realtime effects and clip envelopes are not rendered by the preview.
+Right-click the waveform/split editor to hear the source audio from that point. Preview length uses the Properties → Volume & Preview **Section / preview · sec** setting, and stops at the end of the recording if fewer seconds remain. It plays before WillTrack's volume reductions/fades so you can identify what you are silencing, and does not add or move song splits. A new preview replaces the previous one; changing source, detecting, saving or closing stops it. Preview uses a dedicated Windows WinMM wave-audio device with checked playback state, so no additional pip dependency is needed. Source realtime effects and clip envelopes are not rendered by the preview.
 
 Middle-click the waveform/split editor at a source time to create a separate reduced-volume section beginning there. Defaults are **5 seconds** and **90% reduction** (the audio amplitude becomes 10% of its original value). Change **Duration (sec)** and **Reduction (%)** before creating another section. Both preferences and the sections themselves are remembered per source project between runs. Sections must fit completely inside the source.
 
@@ -73,7 +73,7 @@ Green overlays mark these sections in the editor. Saving adds clip boundaries at
 
 ## Workspace, themes and shortcuts
 
-The waveform and song list occupy the main workspace. The scrollable Properties pane on the right groups Project paths, Song Detection, Trim & Transitions, Volume & Preview, Selected Split and Appearance. All feedback, instructions and errors appear in Notes at the bottom. Dark Owl is the default; choose Light Owl from Properties → Appearance or View → Theme. Theme selection is remembered.
+The split editor spans the window above the Songs/Notes column and compact Properties grid. Properties groups Project paths, Song Detection, Trim & Transitions, Volume & Preview, Selected Split and Appearance. Feedback, instructions and errors appear in the taller, scrollable Notes area beneath Songs. Drag the pane dividers to resize the editor and lower columns. Properties use a smaller font, narrow rows and eight-second hover explanations, including full file paths. Dark Owl is the default; choose Light Owl from Properties → Appearance or View → Theme. Theme selection is remembered.
 
 Mouse actions use source time at every zoom level: left-click adds a yellow song split; middle-click adds a green reduced-volume section; right-click previews the configured number of seconds; Shift-left-click removes a nearby yellow split or green section. Ctrl+mouse wheel or Ctrl+plus/minus zooms horizontally around the cursor (or view center for keyboard/menu zoom). Use the horizontal scrollbar or unmodified wheel to pan. Ctrl+0 fits the recording again.
 
@@ -95,3 +95,16 @@ Mouse actions use source time at every zoom level: left-click adds a yellow song
 The two-row toolbar groups import/save actions, song detection and editing, preview stop, zoom and fitting. Buttons share menu availability rules; hover for descriptions and shortcuts. Shift-click Open in Audacity to choose the executable again.
 
 Help → Documentation (F1) opens an offline guide at its Contents page, with topics for getting started, yellow song boundaries, secondary green/fade splits, properties/output protection and controls. Help → About shows the version and author. Both windows follow the current Owl theme.
+
+## Console processing
+
+```powershell
+py wtrack.py "C:\Data\Audacity4\Flacs\recording.flac"
+py wtrack.py "C:\Data\Audacity4\Projects\recording.aup4" --property "overlap=3" --property "fade_seconds=2" --open
+py wtrack.py "recording.aup4" --no-split --output "C:\Data\Audacity4\Projects\custom.aup4"
+py wtrack.py --list-properties
+```
+
+The CLI imports FLAC when necessary, detects songs unless `--no-split` is set, applies trimming/fades/overlap and saved green sections, then saves a processed project. `--no-split` means one song; it still applies edge trimming and remembered green sections. Defaults come from GUI preferences and use the same remembered output path or username/subfolder naming convention, timestamping existing outputs. `--property` overrides apply only to this invocation. Original sources remain untouched. Relative custom output paths are resolved against the working directory.
+
+`--open` opens the saved result in Audacity; if its executable is unknown, a picker appears and remembers the selection. Processing otherwise runs without a window. With pip installation, use `wtrack` directly. The original syntax is also accepted: `py wtrack.py "input.flac" NoSplit Property "overlap=3" Output "C:\path\result.aup4" Open`. Prefer flags for new scripts. Exit codes: 0 success, 1 processing error, 2 argument error, 130 interrupted. FLAC conversion preserves existing -import projects and reports a conflict if one already exists.
