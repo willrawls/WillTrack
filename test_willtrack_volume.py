@@ -72,20 +72,22 @@ class VolumeTests(unittest.TestCase):
 
 
 class EditorTests(unittest.TestCase):
-    def test_right_click_adds_five_second_region_and_shift_removes_it(self):
+    def test_middle_click_adds_region_and_shift_left_removes_it(self):
         app = Mock(busy=False,project_key='source.aup4',duck_regions=[],project_ducks={})
         app.project.start,app.project.end = 0.,20.
         app.canvas.winfo_width.return_value = 1000
+        app.canvas.canvasx.side_effect = lambda x:x
+        app.zoom = 1.
+        app.cuts = []
         app.read_settings.return_value = Settings()
-        App.right_click_editor(app,Mock(x=250,state=0))
+        App.add_volume_from_canvas(app,Mock(x=250,state=0))
         self.assertEqual(app.duck_regions,[dict(start=5.,end=10.,reduction=90.)])
         App.remember_volume_sections(app)
         self.assertEqual(app.project_ducks['source.aup4'],app.duck_regions)
-        App.right_click_editor(app,Mock(x=350,state=1))
+        App.remove_from_canvas(app,Mock(x=350,state=1))
         self.assertEqual(app.duck_regions,[])
-        with patch('willtrack.messagebox.showerror') as error:
-            App.right_click_editor(app,Mock(x=900,state=0))
-            error.assert_called_once()
+        App.add_volume_from_canvas(app,Mock(x=900,state=0))
+        app.report_error.assert_called_once()
         self.assertEqual(app.duck_regions,[])
 
     def test_volume_preferences_and_regions_persist(self):

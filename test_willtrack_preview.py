@@ -63,15 +63,18 @@ class PreviewTests(unittest.TestCase):
 
 
 class PreviewEditorTests(unittest.TestCase):
-    def test_shift_left_click_previews_without_editing_splits(self):
+    def test_shift_left_click_removes_and_plain_left_click_adds(self):
         app = Mock(busy=False)
         App.add_from_canvas(app,Mock(x=200,state=1))
-        app.preview_from_canvas.assert_called_once()
+        app.remove_from_canvas.assert_called_once()
+        app.preview_from_canvas.assert_not_called()
         app.add_split.assert_not_called()
         app.time.set.assert_not_called()
         app.preview_from_canvas.reset_mock()
         app.project.start,app.project.end = 0.,20.
         app.canvas.winfo_width.return_value = 1000
+        app.canvas.canvasx.side_effect = lambda x:x
+        app.zoom = 1.
         App.add_from_canvas(app,Mock(x=200,state=0))
         app.add_split.assert_called_once()
         app.preview_from_canvas.assert_not_called()
@@ -80,6 +83,8 @@ class PreviewEditorTests(unittest.TestCase):
         app = Mock(busy=False)
         app.project.start,app.project.end = 0.,20.
         app.canvas.winfo_width.return_value = 1000
+        app.canvas.canvasx.side_effect = lambda x:x
+        app.zoom = 1.
         app.duck_seconds.get.return_value = '7'
         app.run.side_effect = lambda job,done:done(job())
         path = Path('preview.wav')

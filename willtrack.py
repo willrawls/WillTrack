@@ -17,6 +17,7 @@ from willtrack_settings import Settings, load_settings, save_settings
 from willtrack_desktop import launch_audacity, restore_window, select_audacity, window_bounds
 from willtrack_paths import current_username
 from willtrack_preview import PreviewPlayer, create_preview
+from willtrack_ui import build_workspace, apply_theme, draw_timeline, event_time, zoom_position
 
 
 def clock(seconds):
@@ -51,107 +52,110 @@ class App:
         self.detection_timer = None
         self.project_key = None
         self.restoring_window = restore_placement
-        root.title('WillTrack — Audacity song splitter')
-        root.geometry(f'{min(1200,root.winfo_screenwidth()-80)}x{min(920,root.winfo_screenheight()-100)}')
-        root.minsize(900,740)
-        root.protocol('WM_DELETE_WINDOW',self.close)
-        style = ttk.Style()
-        style.theme_use('vista' if 'vista' in style.theme_names() else 'clam')
-        style.configure('Treeview',rowheight=font.nametofont('TkDefaultFont').metrics('linespace')+10)
-        frame = ttk.Frame(root,padding=18)
-        frame.pack(fill='both',expand=True)
-        ttk.Label(frame,text='WillTrack',font=('Segoe UI',22,'bold')).pack(anchor='w')
-        ttk.Label(frame,text='One song per track · Trim quiet edges · Separate fade clips · Overlapping transitions').pack(anchor='w',pady=(0,16))
-        pathbar = ttk.Frame(frame)
-        pathbar.pack(fill='x')
-        ttk.Label(pathbar,text='Source project:').pack(side='left',padx=(0,8))
-        self.path = tk.StringVar()
-        self.source_entry = ttk.Entry(pathbar,textvariable=self.path,state='readonly')
-        self.source_entry.pack(side='left',fill='x',expand=True)
-        self.open_button = ttk.Button(pathbar,text='Open project…',command=self.browse)
-        self.open_button.pack(side='left',padx=(8,0))
-        self.convert_button = ttk.Button(pathbar,text='Convert flac to project',command=self.convert_flac)
-        self.convert_button.pack(side='left',padx=(8,0))
-        destination_bar = ttk.Frame(frame)
-        destination_bar.pack(fill='x',pady=8)
-        ttk.Label(destination_bar,text='Saves to:').pack(side='left',padx=(0,8))
-        self.destination = tk.StringVar()
-        self.destination_entry = ttk.Entry(destination_bar,textvariable=self.destination)
-        self.destination_entry.pack(side='left',fill='x',expand=True)
-        self.destination_open_button = ttk.Button(destination_bar,text='Open',width=5,command=self.open_in_audacity)
-        self.destination_open_button.pack(side='left',padx=(8,0))
-        self.destination_open_button.bind('<Shift-Button-1>',self.shift_open_in_audacity)
-        settings = ttk.Frame(frame)
-        settings.pack(fill='x',pady=8)
-        self.threshold,self.gap,self.minimum = [tk.StringVar(value=f'{v:g}') for v in (preferences.threshold_db,preferences.gap,preferences.minimum_song)]
-        for title,var in [('Silence threshold (dB)',self.threshold),('Minimum gap (sec)',self.gap),('Minimum song (sec)',self.minimum)]:
-            ttk.Label(settings,text=title).pack(side='left',padx=(0,5))
-            ttk.Entry(settings,textvariable=var,width=7).pack(side='left',padx=(0,16))
-        self.analyze_button = ttk.Button(settings,text='Detect songs',command=self.analyze)
-        self.analyze_button.pack(side='right')
-        mixing = ttk.Frame(frame)
-        mixing.pack(fill='x',pady=(0,8))
-        self.trim_silence = tk.BooleanVar(value=preferences.trim_silence)
-        ttk.Checkbutton(mixing,text='Trim near-silence',variable=self.trim_silence).pack(side='left',padx=(0,12))
-        self.trim_threshold,self.overlap,self.fade = [tk.StringVar(value=f'{v:g}') for v in (preferences.trim_threshold_db,preferences.overlap,preferences.fade_seconds)]
-        for title,var in [('Trim threshold (dB)',self.trim_threshold),('Overlap (sec)',self.overlap),('Fade clips (sec)',self.fade)]:
-            ttk.Label(mixing,text=title).pack(side='left',padx=(0,5))
-            ttk.Entry(mixing,textvariable=var,width=7).pack(side='left',padx=(0,16))
-        volume = ttk.Frame(frame)
-        volume.pack(fill='x',pady=(0,8))
-        ttk.Label(volume,text='Right-click volume section:').pack(side='left',padx=(0,8))
-        self.duck_seconds = tk.StringVar(value=f'{preferences.duck_seconds:g}')
-        self.duck_reduction = tk.StringVar(value=f'{preferences.duck_reduction:g}')
-        for title,var in [('Duration (sec)',self.duck_seconds),('Reduction (%)',self.duck_reduction)]:
-            ttk.Label(volume,text=title).pack(side='left',padx=(0,5))
-            ttk.Entry(volume,textvariable=var,width=7).pack(side='left',padx=(0,16))
-        self.clear_ducks_button = ttk.Button(volume,text='Clear green sections',command=self.clear_volume_sections)
-        self.clear_ducks_button.pack(side='left')
-        self.canvas = tk.Canvas(frame,height=155,background='#17212b',highlightthickness=0)
-        self.canvas.pack(fill='x',pady=8)
-        self.canvas.bind('<Configure>',lambda e:self.draw())
-        self.canvas.bind('<Button-1>',self.add_from_canvas)
-        self.canvas.bind('<Button-3>',self.right_click_editor)
-        ttk.Label(frame,text='Left-click: split. Shift-left-click: preview. Right-click: volume section. Shift-right-click: remove. Times refer to the source.').pack(anchor='w')
-        tableframe = ttk.Frame(frame)
-        tableframe.pack(fill='both',expand=True,pady=8)
-        self.table = ttk.Treeview(tableframe,columns=('song','start','end','duration'),show='headings',selectmode='browse',height=5)
-        for key,title in [('song','Track'),('start','Start'),('end','End'),('duration','Duration')]:
-            self.table.heading(key,text=title)
-            self.table.column(key,width=170,anchor='w')
-        self.table.pack(side='left',fill='both',expand=True)
-        scrollbar = ttk.Scrollbar(tableframe,orient='vertical',command=self.table.yview)
-        scrollbar.pack(side='right',fill='y')
-        self.table.configure(yscrollcommand=scrollbar.set)
-        self.table.bind('<<TreeviewSelect>>',self.select_song)
-        edit = ttk.Frame(frame)
-        edit.pack(fill='x')
-        ttk.Label(edit,text='Split time:').pack(side='left')
-        self.time = tk.StringVar()
-        ttk.Entry(edit,textvariable=self.time,width=16).pack(side='left',padx=8)
-        self.edit_buttons = []
-        for title,command in [('Add split',self.add_split),('Move selected start',self.move_split),('Remove selected start',self.remove_split)]:
-            button = ttk.Button(edit,text=title,command=command)
-            button.pack(side='left',padx=(0,8))
-            self.edit_buttons.append(button)
-        actions = ttk.Frame(frame)
-        actions.pack(fill='x',pady=(8,0))
-        self.save_button = ttk.Button(actions,text=f'Save -{current_username()} Project',command=self.save)
-        self.save_button.pack(side='left')
-        self.audacity_button = ttk.Button(actions,text='Open in Audacity',command=self.open_in_audacity)
-        self.audacity_button.pack(side='left',padx=(8,0))
-        self.audacity_button.bind('<Shift-Button-1>',self.shift_open_in_audacity)
-        self.status = tk.StringVar(value='Ready')
-        ttk.Label(frame,textvariable=self.status,wraplength=1000).pack(anchor='w',pady=(12,0))
-        self.root.after(100,self.poll)
-        self.controls()
+        self.zoom = 1.
+        self._scroll_region = None
+        self._redraw_pending = False
+        self._last_view = None
+        build_workspace(self,root,preferences)
         self.settings_timer = None
-        for var in (self.threshold,self.gap,self.minimum,self.trim_silence,self.trim_threshold,self.overlap,self.fade,self.duck_seconds,self.duck_reduction):
+        for var in (self.threshold,self.gap,self.minimum,self.trim_silence,self.trim_threshold,self.overlap,self.fade,self.duck_seconds,self.duck_reduction,self.theme):
             var.trace_add('write',self.settings_changed)
+        self.theme.trace_add('write',lambda *args:self.apply_theme())
         self.destination.trace_add('write',self.destination_changed)
         root.bind('<Configure>',self.window_configured,add='+')
+        self.controls()
+        self.root.after(100,self.poll)
         if restore_placement:
             root.after(0,self.restore_placement)
+
+    def append_note(self):
+        message = self.status.get()
+        if not message:
+            return
+        self.notes.configure(state='normal')
+        self.notes.insert('end',message+'\n')
+        if int(self.notes.index('end-1c').split('.')[0])>200:
+            self.notes.delete('1.0','2.0')
+        self.notes.see('end')
+        self.notes.configure(state='disabled')
+
+    def report_error(self,title,message):
+        self.status.set(f'{title}: {message}')
+
+    def apply_theme(self):
+        apply_theme(self)
+
+    def action_enabled(self,key):
+        category = self.action_commands[key][1]
+        if category=='always':
+            return True
+        if self.busy:
+            return False
+        if category=='idle':
+            return True
+        if not self.project:
+            return False
+        if category=='output':
+            try:
+                return bool(self.destination.get() and Path(self.destination.get()).is_file())
+            except OSError:
+                return False
+        return True
+
+    def invoke_action(self,key):
+        if self.action_enabled(key):
+            self.action_commands[key][0]()
+
+    def keyboard_action(self,key,event):
+        if key=='remove' and self.root.focus_get() is not None and self.root.focus_get().winfo_class() in ('Entry','TEntry','Text','TCombobox','Spinbox','TSpinbox'):
+            return None
+        self.invoke_action(key)
+        return 'break'
+
+    def schedule_draw(self):
+        if not self._redraw_pending:
+            self._redraw_pending = True
+            self.root.after_idle(self.draw)
+
+    def scroll_timeline(self,*args):
+        self.canvas.xview(*args)
+        self.schedule_draw()
+
+    def timeline_scrolled(self,first,last):
+        self.timeline_scroll.set(first,last)
+        view = (float(first),float(last))
+        if view!=self._last_view:
+            self._last_view = view
+            self.schedule_draw()
+
+    def zoom_timeline(self,factor,event=None):
+        if not self.project:
+            return 'break'
+        visible = max(1,self.canvas.winfo_width())
+        anchor = event.x if event is not None else visible/2
+        zoom = max(1.,min(64.,self.zoom*factor))
+        position = zoom_position(self.zoom,zoom,self.canvas.xview()[0],anchor,visible)
+        self.zoom = zoom
+        self._scroll_region = (0,0,visible*zoom,max(1,self.canvas.winfo_height()))
+        self.canvas.configure(scrollregion=self._scroll_region)
+        self.canvas.xview_moveto(position)
+        self.draw()
+        return 'break'
+
+    def fit_timeline(self):
+        self.zoom = 1.
+        self.canvas.xview_moveto(0)
+        self.draw()
+
+    def zoom_wheel(self,event):
+        return self.zoom_timeline(1.25 if event.delta>0 else .8,event)
+
+    def pan_wheel(self,event):
+        if event.state & 4:
+            return self.zoom_wheel(event)
+        self.canvas.xview_scroll(-int(event.delta/120)*60,'units')
+        self.schedule_draw()
+        return 'break'
 
     def restore_placement(self):
         try:
@@ -181,7 +185,7 @@ class App:
         self.controls()
 
     def read_settings(self):
-        return Settings(threshold_db=float(self.threshold.get()),gap=float(self.gap.get()),minimum_song=float(self.minimum.get()),trim_silence=self.trim_silence.get(),trim_threshold_db=float(self.trim_threshold.get()),overlap=float(self.overlap.get()),fade_seconds=float(self.fade.get()),audacity_executable=self.audacity_executable,window_bounds=self.window_placement,project_destinations=self.project_destinations.copy(),duck_seconds=float(self.duck_seconds.get()),duck_reduction=float(self.duck_reduction.get()),project_ducks={key:[dict(region) for region in regions] for key,regions in self.project_ducks.items()}).validate()
+        return Settings(threshold_db=float(self.threshold.get()),gap=float(self.gap.get()),minimum_song=float(self.minimum.get()),trim_silence=self.trim_silence.get(),trim_threshold_db=float(self.trim_threshold.get()),overlap=float(self.overlap.get()),fade_seconds=float(self.fade.get()),audacity_executable=self.audacity_executable,window_bounds=self.window_placement,project_destinations=self.project_destinations.copy(),duck_seconds=float(self.duck_seconds.get()),duck_reduction=float(self.duck_reduction.get()),project_ducks={key:[dict(region) for region in regions] for key,regions in self.project_ducks.items()},theme=self.theme.get()).validate()
 
     def settings_changed(self,*args):
         if self.settings_timer is not None:
@@ -194,7 +198,7 @@ class App:
             try:
                 preferences = self.read_settings()
             except ValueError:
-                preferences = replace(load_settings(),audacity_executable=self.audacity_executable,window_bounds=self.window_placement,project_destinations=self.project_destinations.copy(),project_ducks={key:[dict(region) for region in regions] for key,regions in self.project_ducks.items()})
+                preferences = replace(load_settings(),audacity_executable=self.audacity_executable,window_bounds=self.window_placement,project_destinations=self.project_destinations.copy(),project_ducks={key:[dict(region) for region in regions] for key,regions in self.project_ducks.items()},theme=self.theme.get())
             save_settings(preferences)
             return True
         except ValueError:
@@ -205,7 +209,7 @@ class App:
 
     def close(self):
         if self.busy:
-            messagebox.showinfo('Processing','Please wait for processing to finish before closing.')
+            self.status.set('Please wait for processing to finish before closing.')
         else:
             self.stop_preview()
             self.cancel_auto_detection()
@@ -213,17 +217,9 @@ class App:
             self.root.destroy()
 
     def controls(self):
-        self.open_button.configure(state='disabled' if self.busy else 'normal')
-        self.convert_button.configure(state='disabled' if self.busy else 'normal')
-        for button in [self.analyze_button,self.save_button,self.clear_ducks_button]+self.edit_buttons:
-            button.configure(state='normal' if self.project and not self.busy else 'disabled')
         self.destination_entry.configure(state='normal' if self.project and not self.busy else 'disabled')
-        try:
-            can_open = bool(self.project and not self.busy and self.destination.get() and Path(self.destination.get()).is_file())
-        except OSError:
-            can_open = False
-        for button in (self.audacity_button,self.destination_open_button):
-            button.configure(state='normal' if can_open else 'disabled')
+        for menu,index,key in self.menu_actions:
+            menu.entryconfigure(index,state='normal' if self.action_enabled(key) else 'disabled')
 
     def run(self, job, done):
         self.busy = True
@@ -249,7 +245,7 @@ class App:
                     self.busy = False
                     self.controls()
                     self.status.set('Operation stopped; '+event[1])
-                    messagebox.showerror('WillTrack',event[1])
+
                 else:
                     self.busy = False
                     self.controls()
@@ -261,7 +257,7 @@ class App:
     def browse(self):
         self.stop_preview()
         self.cancel_auto_detection()
-        path = filedialog.askopenfilename(initialdir=r'C:\data\Audacity4\Projects',filetypes=[('Audacity 4 projects','*.aup4')])
+        path = filedialog.askopenfilename(title='Import project',initialdir=r'C:\data\Audacity4\Projects',filetypes=[('Audacity 4 projects','*.aup4')])
         if path:
             self.load(path)
 
@@ -294,6 +290,7 @@ class App:
             self.path.set(str(Path(path).resolve()))
             self.destination.set(str(project.destination))
             self.cuts,self.levels = project.cuts.copy(),None
+            self.fit_timeline()
             self.refresh()
             self.controls()
             self.status.set('Project opened. Detecting songs in one second…' if auto_detect else 'Project opened.')
@@ -323,17 +320,17 @@ class App:
             if self.remember_settings():
                 self.status.set(f'Opened {target.name} in Audacity')
         except (ValueError,OSError) as error:
-            messagebox.showerror('Open in Audacity',str(error))
+            self.report_error('Open in Audacity',str(error))
 
     def convert_flac(self):
         self.stop_preview()
         self.cancel_auto_detection()
-        path = filedialog.askopenfilename(parent=self.root,title='Convert flac to project',initialdir=str(FLAC_DIRECTORY),filetypes=[('FLAC audio','*.flac')])
+        path = filedialog.askopenfilename(parent=self.root,title='Import Flac',initialdir=str(FLAC_DIRECTORY),filetypes=[('FLAC audio','*.flac')])
         if path:
             try:
                 save_settings(self.read_settings())
             except (ValueError,OSError) as error:
-                messagebox.showerror('Settings',str(error))
+                self.report_error('Settings',str(error))
                 return
             self.status.set('Converting FLAC to Audacity project…')
             self.run(lambda:convert_flac(path,progress=self.progress),lambda result:self.load(result,auto_detect=True))
@@ -345,7 +342,7 @@ class App:
             preferences = self.read_settings()
             save_settings(preferences)
         except (ValueError,OSError) as error:
-            messagebox.showerror('Settings',str(error))
+            self.report_error('Settings',str(error))
             return
         self.status.set('Analyzing audio…')
         def done(result):
@@ -364,29 +361,8 @@ class App:
         self.draw()
 
     def draw(self):
-        self.canvas.delete('all')
-        if not self.project:
-            self.canvas.create_text(20,30,text='Audio overview appears after detection',anchor='w',fill='#d7e2ed')
-            return
-        width,height = self.canvas.winfo_width(),self.canvas.winfo_height()
-        duration = self.project.end-self.project.start
-        for region in self.duck_regions:
-            x0 = (region['start']-self.project.start)/duration*width
-            x1 = (region['end']-self.project.start)/duration*width
-            self.canvas.create_rectangle(x0,0,x1,height,fill='#174f31',outline='#55d68a',width=2)
-            self.canvas.create_text(x0+4,height-8,text=f"−{region['reduction']:g}%",anchor='sw',fill='#a9ffc8')
-        if self.levels is not None:
-            import numpy as np
-            edges = np.linspace(0,len(self.levels),max(2,width//2),dtype=int)
-            for x,(a,b) in enumerate(zip(edges,edges[1:])):
-                level = min(1,float(self.levels[a:b].max())) if b>a else 0
-                amplitude = level*(height/2-15)
-                self.canvas.create_line(x*2,height/2-amplitude,x*2,height/2+amplitude,fill='#63bdc7')
-        for cut in self.cuts:
-            x = (cut-self.project.start)/duration*width
-            self.canvas.create_line(x,0,x,height,fill='#ffbf69',width=2)
-        self.canvas.create_text(8,8,text=clock(self.project.start),anchor='nw',fill='white')
-        self.canvas.create_text(width-8,8,text=clock(self.project.end),anchor='ne',fill='white')
+        self._redraw_pending = False
+        draw_timeline(self,clock)
 
     def select_song(self,event=None):
         selected = self.table.selection()
@@ -406,10 +382,31 @@ class App:
     def add_from_canvas(self,event):
         if self.project and not self.busy:
             if event.state & 1:
-                self.preview_from_canvas(event)
+                self.remove_from_canvas(event)
                 return
-            self.time.set(clock(self.project.start+event.x/self.canvas.winfo_width()*(self.project.end-self.project.start)))
+            self.time.set(clock(event_time(self,event)))
             self.add_split()
+
+    def remove_from_canvas(self,event):
+        if not self.project or self.busy:
+            return
+        position = event_time(self,event)
+        tolerance = 8*(self.project.end-self.project.start)/(max(1,self.canvas.winfo_width())*self.zoom)
+        if self.cuts:
+            nearest = min(self.cuts,key=lambda cut:abs(cut-position))
+            if abs(nearest-position)<=tolerance:
+                self.cuts.remove(nearest)
+                self.refresh()
+                self.status.set(f'Removed yellow split at {clock(nearest)}')
+                return
+        for index in range(len(self.duck_regions)-1,-1,-1):
+            section = self.duck_regions[index]
+            if section['start']-tolerance<=position<=section['end']+tolerance:
+                del self.duck_regions[index]
+                self.remember_volume_sections()
+                self.status.set('Removed green volume section')
+                return
+        self.status.set('No yellow or green split at this point. Zoom in for finer selection.')
 
     def stop_preview(self):
         if self.preview_timer is not None:
@@ -424,11 +421,11 @@ class App:
             duration = float(self.duck_seconds.get())
             if not math.isfinite(duration) or duration<=0:
                 raise ValueError('Enter a positive volume-section duration for the preview')
-            position = self.project.start+event.x/self.canvas.winfo_width()*(self.project.end-self.project.start)
+            position = event_time(self,event)
             if not self.project.start<=position<self.project.end:
                 raise ValueError('Choose a preview point inside the source')
         except ValueError as error:
-            messagebox.showerror('Audio preview',str(error))
+            self.report_error('Audio preview',str(error))
             return
         self.cancel_auto_detection()
         self.stop_preview()
@@ -442,7 +439,7 @@ class App:
             except (OSError,RuntimeError) as error:
                 path.unlink(missing_ok=True)
                 self.status.set('Audio preview could not start')
-                messagebox.showerror('Audio preview',str(error))
+                self.report_error('Audio preview',str(error))
         self.run(lambda:create_preview(self.project,position,duration),ready)
 
     def remember_volume_sections(self):
@@ -450,14 +447,10 @@ class App:
         self.remember_settings()
         self.draw()
 
-    def right_click_editor(self,event):
+    def add_volume_from_canvas(self,event):
         if not self.project or self.busy:
             return
-        position = round(self.project.start+event.x/self.canvas.winfo_width()*(self.project.end-self.project.start),3)
-        if event.state & 1:
-            self.duck_regions = [region for region in self.duck_regions if not region['start']<=position<region['end']]
-            self.remember_volume_sections()
-            return
+        position = round(event_time(self,event),3)
         try:
             preferences = self.read_settings()
             end = position+preferences.duck_seconds
@@ -468,19 +461,22 @@ class App:
             self.remember_volume_sections()
             self.status.set(f'Added green volume section: {clock(position)}–{clock(end)}, reduced by {preferences.duck_reduction:g}%')
         except ValueError as error:
-            messagebox.showerror('Volume section',str(error))
+            self.report_error('Volume section',str(error))
 
     def clear_volume_sections(self):
         if self.project and not self.busy:
             self.duck_regions = []
             self.remember_volume_sections()
+            self.status.set('Cleared green volume sections')
 
     def add_split(self):
         try:
-            self.cuts.append(self.validated_time())
+            position = self.validated_time()
+            self.cuts.append(position)
             self.refresh()
+            self.status.set(f'Added yellow split at {clock(position)}')
         except ValueError as error:
-            messagebox.showerror('Split time',str(error))
+            self.report_error('Split time',str(error))
 
     def selected_cut(self):
         selected = self.table.selection()
@@ -495,14 +491,14 @@ class App:
             self.cuts[index] = value
             self.refresh()
         except ValueError as error:
-            messagebox.showerror('Split time',str(error))
+            self.report_error('Split time',str(error))
 
     def remove_split(self):
         try:
             del self.cuts[self.selected_cut()]
             self.refresh()
         except ValueError as error:
-            messagebox.showerror('Split time',str(error))
+            self.report_error('Split time',str(error))
 
     def save(self):
         self.stop_preview()
@@ -513,7 +509,7 @@ class App:
             preferences = self.read_settings()
             save_settings(preferences)
         except (ValueError,OSError) as error:
-            messagebox.showerror('Settings',str(error))
+            self.report_error('Settings',str(error))
             return
         cuts = self.cuts.copy()
         ducks = [dict(region) for region in self.duck_regions]

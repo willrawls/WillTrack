@@ -2,7 +2,7 @@
 
 - Preserve original Audacity projects and FLAC files. Save processed edits only to the selected working-copy output (default `-<username>.aup4` under `C:\Data\Audacity4\Projects\<username>`), remember the path per source project, and protect the original even when resuming a custom-named output.
 - If the selected output already exists, preserve it and save a new `-YYYYMMDD-hhmmss` version. Keep Saves to and Open buttons pointed at the newly saved output.
-- Remember normal window bounds and fit the entire startup window inside a monitor's usable work area. Both Audacity Open buttons use the saved executable selection; Shift-click prompts for a new executable.
+- Remember normal window bounds and fit the entire startup window inside a monitor's usable work area. Audacity menu actions use the saved executable selection; Ctrl+Shift+Enter prompts for a new executable.
 - Trim near-silence at song edges before creating separate fade-in clips after the first song and fade-out clips before the last song. Default fade duration is two seconds and adjacent songs overlap by four seconds. Keep stereo channels linked. Source split times stay fixed; output tracks move to implement the overlap. Mixing and detection settings are user-editable and persist between runs.
 - Run `python -m unittest -v` and `git diff --check` after changes.
 - Commit and push completed project changes after each prompt. Do not create empty commits for prompts that do not change files. Never force-push or include unrelated changes or local audio/data.
@@ -14,5 +14,8 @@
 - Keep pip packaging and both launchers working: PowerShell uses Start-WillTrack.ps1; the regular entry point is willtrack.py. Preserve the detached PowerShell launch behavior and avoid hardcoded checkout paths.
 
 - After successful source open or FLAC import/load, wait one second before detecting songs. Cancel stale detection timers when changing source or starting another processing action.
-- Right-click marks a remembered source-time volume section: default five seconds, 90 percent amplitude reduction. Preserve fade ramps across new boundaries, use green clips (Audacity color index 7), and retain removal controls.
-- Shift-left-click previews original source audio for the configured right-click duration without editing song splits. Stop and clean up preview audio on replacement, source changes and shutdown.
+- Middle-click marks a remembered source-time volume section: default five seconds, 90 percent amplitude reduction. Preserve fade ramps across new boundaries, use green clips (Audacity color index 7), and retain removal controls.
+- Right-click previews original source audio for the configured right-click duration without editing song splits. Stop and clean up preview audio on replacement, source changes and shutdown.
+
+- Keep the main waveform/song workspace and categorized right Properties pane, menu actions with visible shortcuts, and a single bottom Notes area. Dark Owl is the default; remember the Light Owl/Dark Owl choice.
+- Mouse mapping: left adds yellow, middle adds green, right previews, Shift-left removes yellow/green. Keep hit testing aligned with horizontal zoom/pan; Ctrl+wheel and Ctrl+plus/minus zoom, Ctrl+0 fits.

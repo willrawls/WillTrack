@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "willtrack"
-version = "0.1.0"
+version = "0.2.0"
 description = "Audacity 4 song splitting, silence trimming, separate fades and overlapping mixes"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -23,6 +23,6 @@ Issues = "https://github.com/willrawls/WillTrack/issues"
 willtrack = "willtrack:main"
 
 [tool.setuptools]
-py-modules = ["willtrack", "willtrack_engine", "willtrack_format", "willtrack_import", "willtrack_settings", "willtrack_desktop", "willtrack_paths", "willtrack_preview"]
+py-modules = ["willtrack", "willtrack_engine", "willtrack_format", "willtrack_import", "willtrack_settings", "willtrack_desktop", "willtrack_paths", "willtrack_preview", "willtrack_ui"]
 script-files = ["Start-WillTrack.ps1", "willtrack.py"]
 include-package-data = false

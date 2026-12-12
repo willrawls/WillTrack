@@ -26,8 +26,11 @@ class Settings:
     duck_seconds: float = 5.
     duck_reduction: float = 90.
     project_ducks: dict = field(default_factory=dict)
+    theme: str = 'Dark Owl'
 
     def validate(self):
+        if self.theme not in ('Dark Owl','Light Owl'):
+            raise ValueError('Choose Dark Owl or Light Owl')
         numeric = [getattr(self,k) for k in ('threshold_db','gap','minimum_song','trim_threshold_db','overlap','fade_seconds','duck_seconds','duck_reduction')]
         if any(isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) for v in numeric):
             raise ValueError('Settings must contain finite numbers')
