@@ -2,6 +2,7 @@
 import math
 import tkinter as tk
 from tkinter import font, ttk
+from willtrack_help import show_documentation, show_about
 
 THEMES = {
     'Dark Owl': dict(bg='#011627',panel='#0b253a',entry='#102f44',text='#d6deeb',muted='#8ba6b9',accent='#82aaff',border='#244457',selection='#24516a',wave='#7fdbca',yellow='#ecc48d',green='#82d49a',green_fill='#174a38'),
@@ -41,6 +42,9 @@ def build_workspace(app,root,preferences):
     header.pack(fill='x',pady=(0,12))
     ttk.Label(header,text='WillTrack',style='Brand.TLabel').pack(side='left')
     ttk.Label(header,text='AUDIO WORKSPACE',style='Muted.TLabel').pack(side='left',padx=16)
+    toolbar = ttk.Frame(shell)
+    toolbar.pack(fill='x',pady=(0,14))
+    app.toolbar_frame = toolbar
     app.workspace = ttk.Panedwindow(shell,orient='horizontal')
     app.workspace.pack(fill='both',expand=True)
     main = ttk.Frame(app.workspace,padding=(0,0,14,0))
@@ -134,6 +138,7 @@ def build_workspace(app,root,preferences):
     app.notes.pack(fill='x')
     app.status.trace_add('write',lambda *args:app.append_note())
     build_menus(app,root)
+    build_toolbar(app)
     apply_theme(app)
     app.status.set('Import a project or FLAC from File. Left: yellow split · Middle: green volume section · Right: preview · Shift-left: remove. Ctrl+wheel or Ctrl+plus/minus: zoom.')
 
@@ -182,7 +187,8 @@ def build_menus(app,root):
     for name in THEMES:
         theme.add_radiobutton(label=name,variable=app.theme,value=name)
     help_menu = menu('Help')
-    action(help_menu,'help','Mouse and keyboard controls','F1',lambda:app.status.set('Left-click: yellow split. Middle-click: green volume section. Right-click: preview. Shift-left-click: remove yellow or green. Ctrl+wheel / Ctrl++ / Ctrl+-: zoom; Ctrl+0: fit. Drag the horizontal scrollbar to move through the source. Menu items show all keyboard shortcuts.'),'always',('<F1>',))
+    action(help_menu,'help','Documentation','F1',lambda:show_documentation(app),'always',('<F1>',))
+    action(help_menu,'about','About WillTrack…','',lambda:show_about(app),'always')
 
 
 def apply_theme(app):
@@ -207,6 +213,10 @@ def apply_theme(app):
     style.map('Treeview',background=[('selected',palette['selection'])],foreground=[('selected',palette['text'])])
     style.configure('Treeview.Heading',background=palette['entry'],foreground=palette['muted'],padding=8,font=('Segoe UI',9,'bold'))
     style.map('Treeview.Heading',background=[('active',palette['selection'])])
+    style.configure('Toolbar.TButton',padding=(10,7),background=palette['entry'],foreground=palette['text'],bordercolor=palette['border'],lightcolor=palette['border'],darkcolor=palette['border'])
+    style.map('Toolbar.TButton',background=[('active',palette['selection']),('disabled',palette['bg'])],foreground=[('disabled',palette['muted'])])
+    style.configure('Primary.Toolbar.TButton',foreground=palette['bg'],background=palette['accent'])
+    style.map('Primary.Toolbar.TButton',background=[('disabled',palette['entry']),('active',palette['wave'])],foreground=[('disabled',palette['muted'])])
     style.configure('TScrollbar',background=palette['border'],troughcolor=palette['bg'],arrowcolor=palette['muted'])
     app.root.configure(background=palette['bg'])
     app.canvas.configure(background=palette['panel'],highlightbackground=palette['border'])
@@ -216,6 +226,10 @@ def apply_theme(app):
     app.root.option_add('*TCombobox*Listbox.foreground',palette['text'])
     for menu in app.menus:
         menu.configure(background=palette['panel'],foreground=palette['text'],activebackground=palette['selection'],activeforeground=palette['text'],disabledforeground=palette['muted'])
+    for name in ('documentation_window','about_window'):
+        window = getattr(app,name,None)
+        if window is not None and window.winfo_exists():
+            window.refresh_theme()
     app.schedule_draw()
 
 
@@ -260,3 +274,64 @@ def draw_timeline(app,format_time):
         x = left+(right-left)*index/(ticks-1)
         seconds = app.project.start+min(1,x/width)*duration
         canvas.create_text(x+(6 if index==0 else -6 if index==ticks-1 else 0),10,text=format_time(seconds),anchor='nw' if index==0 else 'ne' if index==ticks-1 else 'n',fill=colors['muted'])
+
+
+class ToolTip:
+    """Delayed shortcut hints, dismissed before invoking any action."""
+    def __init__(self,widget,text,app):
+        self.widget,self.text,self.app = widget,text,app
+        self.timer,self.window = None,None
+        widget.bind('<Enter>',self.enter)
+        for event in ('<Leave>','<ButtonPress>','<FocusOut>','<Destroy>'):
+            widget.bind(event,self.hide,add='+')
+
+    def enter(self,event=None):
+        self.hide()
+        self.timer = self.widget.after(550,self.show)
+
+    def show(self):
+        self.timer = None
+        self.window = tk.Toplevel(self.widget)
+        self.window.overrideredirect(True)
+        self.window.attributes('-topmost',True)
+        label = tk.Label(self.window,text=self.text,padx=9,pady=6,bg=self.app.palette['selection'],fg=self.app.palette['text'],font=('Segoe UI',9))
+        label.pack()
+        self.window.update_idletasks()
+        x = min(self.widget.winfo_rootx(),self.widget.winfo_screenwidth()-self.window.winfo_reqwidth()-8)
+        y = self.widget.winfo_rooty()+self.widget.winfo_height()+5
+        self.window.geometry(f'+{max(0,x)}+{max(0,y)}')
+
+    def hide(self,event=None):
+        if self.timer is not None:
+            self.widget.after_cancel(self.timer)
+            self.timer = None
+        if self.window is not None:
+            self.window.destroy()
+            self.window = None
+
+
+def build_toolbar(app):
+    app.toolbar_buttons = {}
+    app.tooltips = []
+    groups = [
+        [('import_project','↥  Project','Import project · Ctrl+O'),('import_flac','↥  Flac','Import Flac · Ctrl+I')],
+        [('save','Save project','Save processed project · Ctrl+S'),('audacity','Open in Audacity','Open saved project · Ctrl+Enter; Shift-click to choose Audacity')],
+        [('detect','Detect songs','Detect songs · Ctrl+D'),('help','?  Guide','Documentation · F1')],
+        [('add','+  Split','Add yellow split at entered source time · Ctrl+B'),('move','Move start','Move selected song start · Ctrl+M'),('remove','Remove start','Remove selected song start · Delete')],
+        [('clear_green','Clear green','Clear green volume sections · Ctrl+Shift+G'),('stop','■  Stop','Stop audio preview · Esc')],
+        [('zoom_out','−','Zoom out · Ctrl+-'),('zoom_in','+','Zoom in · Ctrl++'),('fit','Fit','Fit recording · Ctrl+0')],
+    ]
+    for index,items in enumerate(groups):
+        group = ttk.Frame(app.toolbar_frame)
+        group.grid(row=index//3,column=index%3,sticky='w',padx=(0,16),pady=(0,6))
+        for key,label,hint in items:
+            button = ttk.Button(group,text=label,width=3 if key in ('zoom_in','zoom_out') else None,style='Primary.Toolbar.TButton' if key=='save' else 'Toolbar.TButton',command=lambda action=key:app.invoke_action(action))
+            button.pack(side='left',padx=(0,4))
+            if key=='audacity':
+                def shifted(event):
+                    if app.action_enabled('choose_audacity'):
+                        app.invoke_action('choose_audacity')
+                    return 'break'
+                button.bind('<Shift-Button-1>',shifted)
+            app.toolbar_buttons[key] = button
+            app.tooltips.append(ToolTip(button,hint,app))

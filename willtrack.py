@@ -218,6 +218,8 @@ class App:
 
     def controls(self):
         self.destination_entry.configure(state='normal' if self.project and not self.busy else 'disabled')
+        for key,button in getattr(self,'toolbar_buttons',{}).items():
+            button.configure(state='normal' if self.action_enabled(key) else 'disabled')
         for menu,index,key in self.menu_actions:
             menu.entryconfigure(index,state='normal' if self.action_enabled(key) else 'disabled')
 

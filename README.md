@@ -88,4 +88,10 @@ Mouse actions use source time at every zoom level: left-click adds a yellow song
 | Clear green sections | Ctrl+Shift+G |
 | Stop preview | Esc |
 | Zoom in / out / fit | Ctrl++ / Ctrl+- / Ctrl+0 |
-| Show controls in Notes | F1 |
+| Documentation | F1 |
+
+## Toolbar and built-in help
+
+The two-row toolbar groups import/save actions, song detection and editing, preview stop, zoom and fitting. Buttons share menu availability rules; hover for descriptions and shortcuts. Shift-click Open in Audacity to choose the executable again.
+
+Help → Documentation (F1) opens an offline guide at its Contents page, with topics for getting started, yellow song boundaries, secondary green/fade splits, properties/output protection and controls. Help → About shows the version and author. Both windows follow the current Owl theme.
