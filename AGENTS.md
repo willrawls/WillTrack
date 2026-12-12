@@ -2,7 +2,7 @@
 
 - Preserve original Audacity projects and FLAC files. Save processed edits only to the selected working-copy output (default `-<username>.aup4` under `C:\Data\Audacity4\Projects\<username>`), remember the path per source project, and protect the original even when resuming a custom-named output.
 - If the selected output already exists, preserve it and save a new `-YYYYMMDD-hhmmss` version. Keep Saves to and Open buttons pointed at the newly saved output.
-- Remember normal window bounds and fit the entire startup window inside a monitor's usable work area. Audacity menu actions use the saved executable selection; Ctrl+Shift+Enter prompts for a new executable.
+- Remember normal window size/monitor choice, fit it inside the usable work area and center it horizontally and vertically at startup. Audacity menu actions use the saved executable selection; Ctrl+Shift+Enter prompts for a new executable.
 - Trim near-silence at song edges before creating separate fade-in clips after the first song and fade-out clips before the last song. Default fade duration is two seconds and adjacent songs overlap by four seconds. Keep stereo channels linked. Source split times stay fixed; output tracks move to implement the overlap. Mixing and detection settings are user-editable and persist between runs.
 - Run `python -m unittest -v` and `git diff --check` after changes.
 - Commit and push completed project changes after each prompt. Do not create empty commits for prompts that do not change files. Never force-push or include unrelated changes or local audio/data.
@@ -21,3 +21,5 @@
 - Mouse mapping: left adds yellow, middle adds green, right previews, Shift-left removes yellow/green. Keep hit testing aligned with horizontal zoom/pan; Ctrl+wheel and Ctrl+plus/minus zoom, Ctrl+0 fits.
 
 - Maintain wtrack.py as the separate console entry point. Accept conventional flags and legacy NoSplit / Property X=Y / Output path / Open syntax. Reuse GUI preferences, safe source validation and output naming/versioning. CLI property overrides are per-run and must not silently change saved GUI preferences.
+
+- Selected Split includes editable Duration and Title. Enter/focus-out applies them. Duration moves the ending yellow boundary and adjusts the next source row; shortening the final row creates a remaining song. Titles follow source start boundaries and name the saved track and all fade/body/green clips. Keep source files unchanged.

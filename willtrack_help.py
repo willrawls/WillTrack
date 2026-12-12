@@ -2,7 +2,7 @@
 import tkinter as tk
 from tkinter import ttk
 
-VERSION = '0.4.0'
+VERSION = '0.5.0'
 PAGES = {
     'Contents': ('WillTrack documentation',
         'Turn a long recording into individual song tracks with trimmed edges, fades and overlapping transitions. Your original project and FLAC stay intact; edits go into a separate processed project.\n\n'
@@ -23,6 +23,8 @@ PAGES = {
         'Yellow boundaries divide the recording into songs. Each song becomes its own track when saved. Times in the editor and Songs list refer to the original source, even when output tracks move to overlap.\n\n'
         'Silence threshold (dB) defines what counts as quiet. A more negative threshold requires quieter audio; a less negative value treats more audio as quiet. Minimum gap controls how long quiet audio must last. Minimum song prevents very short detected songs. Detection proposes boundaries; it cannot reliably recognize every musical transition.\n\n'
         'Left-click to add a yellow boundary. Shift-left-click near a yellow line to remove it and join the neighboring songs. For exact timing, enter seconds, MM:SS or HH:MM:SS under Selected Split, then use Add split. Select a song after the first and use Move start or Remove start to change its starting boundary.\n\n'
+        'Select a song to edit Duration or Title under Selected Split. Press Enter or leave the field to apply. Duration accepts seconds, MM:SS or HH:MM:SS and moves the song’s ending boundary, changing the following song too. It cannot cross the following song’s end. Shortening the final song creates a new song for the remaining audio. Longer durations cannot extend beyond the source. These are source durations before trimming and overlap.\n\n'
+        'Title updates the table, timeline label, saved track names and every fade/body/green clip in that song. Custom titles are remembered per source starting boundary. Moving a boundary keeps the following title with its song; removing a boundary keeps the left song title. Detection regenerates boundaries, so a previously named start that no longer matches uses its default Song name. Split edits themselves are committed to the processed project on Save.\n\n'
         'Detect songs recalculates the yellow boundaries using the current settings. Review them again afterwards. It does not clear green volume sections.'),
     'Secondary splits': ('Green volume sections & automatic fade clips',
         'Secondary splits create smaller clips within a song rather than new songs. There are two kinds: green volume sections you mark, and transition fade clips created during saving.\n\n'

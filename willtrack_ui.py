@@ -31,6 +31,7 @@ def build_workspace(app,root,preferences):
     app.style = ttk.Style(root)
     app.style.theme_use('clam')
     app.path,app.destination,app.time = tk.StringVar(),tk.StringVar(),tk.StringVar()
+    app.song_duration,app.song_name = tk.StringVar(),tk.StringVar()
     app.theme = tk.StringVar(value=preferences.theme)
     app.status = tk.StringVar()
     for name,value in [('threshold',preferences.threshold_db),('gap',preferences.gap),('minimum',preferences.minimum_song),('trim_threshold',preferences.trim_threshold_db),('overlap',preferences.overlap),('fade',preferences.fade_seconds),('duck_seconds',preferences.duck_seconds),('duck_reduction',preferences.duck_reduction)]:
@@ -141,6 +142,11 @@ def build_workspace(app,root,preferences):
     field(volume,'Volume reduction · %',app.duck_reduction,'Reduction for new green sections. 90% leaves 10% amplitude; 100% silences the section.')
     selected = group('SELECTED SPLIT')
     field(selected,'Source time',app.time,'Seconds, MM:SS or HH:MM:SS. Use Add split or Move start to apply this source time.')
+    app.duration_entry = field(selected,'Duration',app.song_duration,'Source duration in seconds, MM:SS or HH:MM:SS. Enter or leave the field to move the ending split. Shortening the last song creates a remaining song.')
+    app.title_entry = field(selected,'Title',app.song_name,'Song title for this track and all its fade and green clips. Enter or leave the field to apply.',wide=True)
+    for widget,callback in ((app.duration_entry,app.apply_song_duration),(app.title_entry,app.apply_song_title)):
+        widget.bind('<Return>',lambda event,apply=callback:(apply(), 'break')[1])
+        widget.bind('<FocusOut>',callback)
     appearance = group('APPEARANCE')
     app.theme_picker = ttk.Combobox(appearance,textvariable=app.theme,values=list(THEMES),state='readonly',style='Property.TCombobox',font=('Segoe UI',9))
     app.theme_picker.pack(fill='x',padx=2)
@@ -295,6 +301,16 @@ def draw_timeline(app,format_time):
     for cut in app.cuts:
         x = (cut-app.project.start)/duration*width
         canvas.create_line(x,0,x,height,fill=colors['yellow'],width=2)
+    points = [app.project.start]+app.cuts+[app.project.end]
+    label_font = font.nametofont('TkDefaultFont')
+    for index,(a,b) in enumerate(zip(points,points[1:])):
+        x0,x1 = (a-app.project.start)/duration*width,(b-app.project.start)/duration*width
+        room = min(x1,right)-max(x0,left)-12
+        if room>40:
+            title = f'{index+1:02d} {app.song_title(index)}'
+            while title and label_font.measure(title)>room:
+                title = title[:-1]
+            canvas.create_text(max(x0,left)+6,height-6,text=title,anchor='sw',fill=colors['yellow'],tags='song_title')
     label_width = font.nametofont('TkDefaultFont').measure(format_time(app.project.end))
     ticks = max(2,min(9,int(visible/max(180,label_width*1.7))+1))
     for index in range(ticks):
@@ -315,7 +331,7 @@ class ToolTip:
 
     def enter(self,event=None):
         self.hide()
-        self.timer = self.widget.after(self.delay,self.show)
+        self.timer = self.app.root.after(self.delay,self.show)
 
     def show(self):
         self.timer = None
@@ -331,7 +347,7 @@ class ToolTip:
 
     def hide(self,event=None):
         if self.timer is not None:
-            self.widget.after_cancel(self.timer)
+            self.app.root.after_cancel(self.timer)
             self.timer = None
         if self.window is not None:
             self.window.destroy()

@@ -48,6 +48,7 @@ class SourceTests(unittest.TestCase):
         app = Mock()
         app.project_ducks = {}
         app.duck_regions = []
+        app.project_titles = {}
         app.project_destinations = {os.path.normcase(str(self.source.resolve())):str(output)}
         app.run.side_effect = lambda job,done:done(job())
         App.load(app,self.source)
@@ -62,6 +63,7 @@ class SourceTests(unittest.TestCase):
         app = Mock()
         app.project_ducks = {}
         app.duck_regions = []
+        app.project_titles = {}
         app.project_destinations = {}
         app.run.side_effect = lambda job,done:done(job())
         with self.assertRaises(ValueError):

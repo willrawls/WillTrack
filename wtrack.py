@@ -106,8 +106,10 @@ def process(args,preferences,progress=print):
     if output:
         project.set_destination(Path(output).expanduser().resolve())
     cuts = [] if args.no_split else project.analyze(preferences.threshold_db,preferences.gap,preferences.minimum_song,progress=progress)[0]
+    points = [project.start]+cuts
+    titles = [preferences.project_titles.get(key,{}).get(str(float(start)),f'Song {i+1}') for i,start in enumerate(points)]
     progress(f'Saving {len(cuts)+1} song(s)…')
-    target = project.save(cuts,progress=progress,trim_threshold_db=preferences.trim_threshold_db if preferences.trim_silence else None,overlap=preferences.overlap,fade_seconds=preferences.fade_seconds,duck_regions=preferences.project_ducks.get(key,[]))
+    target = project.save(cuts,progress=progress,trim_threshold_db=preferences.trim_threshold_db if preferences.trim_silence else None,overlap=preferences.overlap,fade_seconds=preferences.fade_seconds,duck_regions=preferences.project_ducks.get(key,[]),song_titles=titles)
     progress(f'Saved: {target}')
     return target
 

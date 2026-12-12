@@ -29,8 +29,11 @@ class HelpWorkspaceTests(unittest.TestCase):
         from willtrack_ui import ToolTip
         widget = Mock()
         tip = ToolTip(widget,'Relevant help',self.app)
-        tip.enter()
-        widget.after.assert_called_once_with(8000,tip.show)
+        with patch.object(self.app.root,'after',wraps=self.app.root.after) as after:
+            tip.enter()
+            after.assert_called_once_with(8000,tip.show)
+        self.assertIsNotNone(tip.timer)
+        tip.hide()
         self.root.deiconify()
         self.root.geometry('1200x900')
         self.root.update()

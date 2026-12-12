@@ -105,6 +105,7 @@ class ButtonTests(unittest.TestCase):
         app = Mock()
         app.project_ducks = {}
         app.duck_regions = []
+        app.project_titles = {}
         app.project_destinations = {}
         project = Mock(cuts=[])
         project.path = Path('song-import.aup4')

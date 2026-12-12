@@ -43,6 +43,7 @@ class UserPathTests(unittest.TestCase):
         app = Mock()
         app.project_ducks = {}
         app.duck_regions = []
+        app.project_titles = {}
         app.project_destinations = {str(source.resolve()).lower():str(legacy)}
         app.run.side_effect = lambda job,done:done(job())
         App.load(app,source)

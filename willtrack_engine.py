@@ -140,13 +140,14 @@ def song_pieces(start, end, index, count, fade_seconds=2.):
     return pieces
 
 
-def make_piece(connection, track, clip, left, right, kind, song, shift=0., *, fade_bounds=None, duck_gain=1., ducked=False):
+def make_piece(connection, track, clip, left, right, kind, song, shift=0., *, fade_bounds=None, duck_gain=1., ducked=False, title=None):
     seq,rate,offset,start,end = clip_info(track,clip)
     visible_left,visible_right = max(left,start),min(right,end)
     if visible_right-visible_left < 1/rate:
         return None
     result = copy.deepcopy(clip)
-    result.set('name',f'{song:02d} — Song {song} — {kind}'+(' — Volume reduced' if ducked else ''))
+    title = title if title is not None else f'Song {song}'
+    result.set('name',f'{song:02d} — {title} — {kind}'+(' — Volume reduced' if ducked else ''))
     if ducked:
         result.set('colorindex',7)  # Audacity 4's Green clip color.
     result.set('trimLeft',max(0.,visible_left-offset))
@@ -328,7 +329,7 @@ class Project:
                 trimmed.append((max(left,first),min(right,last)))
         return trimmed
 
-    def save(self, cuts, progress=lambda s:None, *, trim_threshold_db=-42., overlap=4., fade_seconds=2., duck_regions=None):
+    def save(self, cuts, progress=lambda s:None, *, trim_threshold_db=-42., overlap=4., fade_seconds=2., duck_regions=None, song_titles=None):
         self.check()
         if not math.isfinite(overlap) or overlap<0 or not math.isfinite(fade_seconds) or fade_seconds<=0:
             raise ValueError('Overlap must be non-negative and fade duration must be positive')
@@ -349,6 +350,9 @@ class Project:
         if trim_threshold_db is not None:
             intervals = self.trim_intervals(intervals,trim_threshold_db,progress)
             self.check()
+        titles = list(song_titles) if song_titles is not None else [f'Song {i+1}' for i in range(len(intervals))]
+        if len(titles)!=len(intervals) or any(not isinstance(title,str) or not title.strip() or '\n' in title or '\r' in title for title in titles):
+            raise ValueError('Provide one nonempty, single-line title per song')
         pieces = [song_pieces(a,b,i,len(intervals),fade_seconds) for i,(a,b) in enumerate(intervals)]
         shifts = []
         output_end = None
@@ -390,7 +394,7 @@ class Project:
                         for track in group:
                             new_track = copy.deepcopy(track)
                             new_track.children = [n for n in new_track.children if not isinstance(n,Node) or n.tag!='waveclip']
-                            new_track.set('name',f'{song:02d} — Song {song}')
+                            new_track.set('name',f'{song:02d} — {titles[song-1]}')
                             new_track.set('isSelected',0)
                             for left,right,kind in pieces[song-1]:
                                 boundaries = sorted({left,right}|{point for a,b,reduction in ducks for point in (a,b) if left<point<right})
@@ -399,7 +403,7 @@ class Project:
                                     reductions = [reduction for start,end,reduction in ducks if start<=midpoint<end]
                                     gain = 1-max(reductions)/100 if reductions else 1.
                                     for clip in track.find('waveclip'):
-                                        new_clip = make_piece(c,track,clip,a,b,kind,song,shifts[song-1],fade_bounds=(left,right),duck_gain=gain,ducked=bool(reductions))
+                                        new_clip = make_piece(c,track,clip,a,b,kind,song,shifts[song-1],fade_bounds=(left,right),duck_gain=gain,ducked=bool(reductions),title=titles[song-1])
                                         if new_clip is not None:
                                             new_track.children.append(new_clip)
                             if new_track.find('waveclip'):

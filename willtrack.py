@@ -41,6 +41,7 @@ class App:
         self.root,self.project,self.levels,self.cuts = root,None,None,[]
         self.messages = queue.Queue()
         self.busy = False
+        self.closing = False
         self.preview_player = PreviewPlayer()
         self.preview_timer = None
         preferences = load_settings()
@@ -49,6 +50,9 @@ class App:
         self.project_destinations = preferences.project_destinations.copy()
         self.project_ducks = {key:[dict(region) for region in regions] for key,regions in preferences.project_ducks.items()}
         self.duck_regions = []
+        self.project_titles = {key:dict(titles) for key,titles in preferences.project_titles.items()}
+        self.song_titles = {}
+        self._selected_song = None
         self.detection_timer = None
         self.project_key = None
         self.restoring_window = restore_placement
@@ -185,7 +189,7 @@ class App:
         self.controls()
 
     def read_settings(self):
-        return Settings(threshold_db=float(self.threshold.get()),gap=float(self.gap.get()),minimum_song=float(self.minimum.get()),trim_silence=self.trim_silence.get(),trim_threshold_db=float(self.trim_threshold.get()),overlap=float(self.overlap.get()),fade_seconds=float(self.fade.get()),audacity_executable=self.audacity_executable,window_bounds=self.window_placement,project_destinations=self.project_destinations.copy(),duck_seconds=float(self.duck_seconds.get()),duck_reduction=float(self.duck_reduction.get()),project_ducks={key:[dict(region) for region in regions] for key,regions in self.project_ducks.items()},theme=self.theme.get()).validate()
+        return Settings(threshold_db=float(self.threshold.get()),gap=float(self.gap.get()),minimum_song=float(self.minimum.get()),trim_silence=self.trim_silence.get(),trim_threshold_db=float(self.trim_threshold.get()),overlap=float(self.overlap.get()),fade_seconds=float(self.fade.get()),audacity_executable=self.audacity_executable,window_bounds=self.window_placement,project_destinations=self.project_destinations.copy(),duck_seconds=float(self.duck_seconds.get()),duck_reduction=float(self.duck_reduction.get()),project_ducks={key:[dict(region) for region in regions] for key,regions in self.project_ducks.items()},theme=self.theme.get(),project_titles={key:dict(titles) for key,titles in self.project_titles.items()}).validate()
 
     def settings_changed(self,*args):
         if self.settings_timer is not None:
@@ -198,7 +202,7 @@ class App:
             try:
                 preferences = self.read_settings()
             except ValueError:
-                preferences = replace(load_settings(),audacity_executable=self.audacity_executable,window_bounds=self.window_placement,project_destinations=self.project_destinations.copy(),project_ducks={key:[dict(region) for region in regions] for key,regions in self.project_ducks.items()},theme=self.theme.get())
+                preferences = replace(load_settings(),audacity_executable=self.audacity_executable,window_bounds=self.window_placement,project_destinations=self.project_destinations.copy(),project_ducks={key:[dict(region) for region in regions] for key,regions in self.project_ducks.items()},theme=self.theme.get(),project_titles={key:dict(titles) for key,titles in self.project_titles.items()})
             save_settings(preferences)
             return True
         except ValueError:
@@ -214,10 +218,13 @@ class App:
             self.stop_preview()
             self.cancel_auto_detection()
             self.remember_settings()
+            self.closing = True
             self.root.destroy()
 
     def controls(self):
         self.destination_entry.configure(state='normal' if self.project and not self.busy else 'disabled')
+        for entry in (self.duration_entry,self.title_entry):
+            entry.configure(state='normal' if self.project and not self.busy else 'disabled')
         for key,button in getattr(self,'toolbar_buttons',{}).items():
             button.configure(state='normal' if self.action_enabled(key) else 'disabled')
         for menu,index,key in self.menu_actions:
@@ -288,6 +295,8 @@ class App:
         def loaded(project):
             self.project = project
             self.project_key = key
+            self.song_titles = dict(self.project_titles.get(key,{}))
+            self._selected_song = None
             self.duck_regions = [dict(region) for region in self.project_ducks.get(key,[])]
             self.path.set(str(Path(path).resolve()))
             self.destination.set(str(project.destination))
@@ -353,13 +362,36 @@ class App:
             self.status.set(f'Detected {len(self.cuts)+1} songs. Review and adjust splits; continuous mixes may need manual splits.')
         self.run(lambda:self.project.analyze(preferences.threshold_db,preferences.gap,preferences.minimum_song,progress=self.progress),done)
 
+    def song_title(self,index):
+        start = self.cuts[index-1] if index else self.project.start
+        return self.song_titles.get(str(float(start)),f'Song {index+1}')
+
+    def remember_song_titles(self):
+        if self.project_key:
+            self.project_titles[self.project_key] = self.song_titles.copy()
+            self.remember_settings()
+
+    def move_title_start(self,old,new):
+        title = self.song_titles.pop(str(float(old)),None)
+        if title is not None:
+            self.song_titles[str(float(new))] = title
+        self.remember_song_titles()
+
+    def drop_song_title(self,start):
+        self.song_titles.pop(str(float(start)),None)
+        self.remember_song_titles()
+
     def refresh(self):
         self.cuts.sort()
         self.table.delete(*self.table.get_children())
         if self.project:
             points = [self.project.start]+self.cuts+[self.project.end]
             for i,(a,b) in enumerate(zip(points,points[1:])):
-                self.table.insert('','end',iid=str(i),values=(f'{i+1:02d} — Song {i+1}',clock(a),clock(b),clock(b-a)))
+                self.table.insert('','end',iid=str(i),values=(f'{i+1:02d} — {self.song_title(i)}',clock(a),clock(b),clock(b-a)))
+            index = min(self._selected_song or 0,len(self.cuts))
+            self.table.selection_set(str(index))
+            self.table.focus(str(index))
+            self.select_song()
         self.draw()
 
     def draw(self):
@@ -370,7 +402,61 @@ class App:
         selected = self.table.selection()
         if selected and self.project:
             i = int(selected[0])
-            self.time.set(clock(self.cuts[i-1] if i else self.project.start))
+            self._selected_song = i
+            start = self.cuts[i-1] if i else self.project.start
+            end = self.cuts[i] if i<len(self.cuts) else self.project.end
+            self.time.set(clock(start))
+            self.song_duration.set(clock(end-start))
+            self.song_name.set(self.song_title(i))
+
+    def apply_song_title(self,event=None):
+        if self.closing or self.busy or not self.project or self._selected_song is None:
+            return True
+        index = self._selected_song
+        title = self.song_name.get().strip()
+        if not title or '\n' in title or '\r' in title:
+            self.report_error('Song title','Enter a nonempty, single-line title')
+            return False
+        if title!=self.song_title(index):
+            start = self.cuts[index-1] if index else self.project.start
+            self.song_titles[str(float(start))] = title
+            self.remember_song_titles()
+            self.refresh()
+            self.status.set(f'Renamed song {index+1}: {title}')
+        return True
+
+    def apply_song_duration(self,event=None):
+        if self.closing or self.busy or not self.project or self._selected_song is None:
+            return True
+        try:
+            index = self._selected_song
+            start = self.cuts[index-1] if index else self.project.start
+            old_end = self.cuts[index] if index<len(self.cuts) else self.project.end
+            duration = parse_time(self.song_duration.get())
+            if not math.isfinite(duration) or duration<.001:
+                raise ValueError('Duration must be at least 0.001 seconds')
+            end = round(start+duration,3)
+            if abs(end-old_end)<.0005:
+                self.song_duration.set(clock(old_end-start))
+                return True
+            limit = self.cuts[index+1] if index+1<len(self.cuts) else self.project.end
+            if index<len(self.cuts):
+                if end<=start or limit-end<.001:
+                    raise ValueError('The ending split must leave at least 0.001 seconds in the following song')
+                self.cuts[index] = end
+                self.move_title_start(old_end,end)
+            else:
+                if end>self.project.end or self.project.end-end<.001:
+                    raise ValueError('Duration must fit inside the source and leave a remaining song of at least 0.001 seconds')
+                self.cuts.append(end)
+            self.stop_preview()
+            self.cancel_auto_detection()
+            self.refresh()
+            self.status.set(f'Changed song {index+1} duration to {clock(end-start)}')
+        except ValueError as error:
+            self.report_error('Song duration',str(error))
+            return False
+        return True
 
     def validated_time(self):
         value = parse_time(self.time.get())
@@ -397,6 +483,7 @@ class App:
         if self.cuts:
             nearest = min(self.cuts,key=lambda cut:abs(cut-position))
             if abs(nearest-position)<=tolerance:
+                self.drop_song_title(nearest)
                 self.cuts.remove(nearest)
                 self.refresh()
                 self.status.set(f'Removed yellow split at {clock(nearest)}')
@@ -490,6 +577,7 @@ class App:
         try:
             index = self.selected_cut()
             value = self.validated_time()
+            self.move_title_start(self.cuts[index],value)
             self.cuts[index] = value
             self.refresh()
         except ValueError as error:
@@ -497,12 +585,20 @@ class App:
 
     def remove_split(self):
         try:
-            del self.cuts[self.selected_cut()]
+            index = self.selected_cut()
+            self.drop_song_title(self.cuts[index])
+            del self.cuts[index]
             self.refresh()
         except ValueError as error:
             self.report_error('Split time',str(error))
 
     def save(self):
+        pending_title = self.song_name.get()
+        if self.apply_song_duration() is False:
+            return
+        self.song_name.set(pending_title)
+        if self.apply_song_title() is False:
+            return
         self.stop_preview()
         self.cancel_auto_detection()
         try:
@@ -514,6 +610,7 @@ class App:
             self.report_error('Settings',str(error))
             return
         cuts = self.cuts.copy()
+        titles = [self.song_title(i) for i in range(len(cuts)+1)]
         ducks = [dict(region) for region in self.duck_regions]
         self.status.set('Saving working project…')
         def done(path):
@@ -523,7 +620,7 @@ class App:
             self.remember_settings()
             self.controls()
             self.status.set(f'Saved {len(cuts)+1} songs with fades to {path.name}')
-        self.run(lambda:self.project.save(cuts,progress=self.progress,trim_threshold_db=preferences.trim_threshold_db if preferences.trim_silence else None,overlap=preferences.overlap,fade_seconds=preferences.fade_seconds,duck_regions=ducks),done)
+        self.run(lambda:self.project.save(cuts,progress=self.progress,trim_threshold_db=preferences.trim_threshold_db if preferences.trim_silence else None,overlap=preferences.overlap,fade_seconds=preferences.fade_seconds,duck_regions=ducks,song_titles=titles),done)
 
 
 def main(argv=None):

@@ -39,3 +39,7 @@ The facelift passed 55 automated tests, including cursor-anchored zoom math, scr
 ## Compact workspace and CLI (0.4.0)
 
 The native review loaded CrazyStuff01.aup4 read-only, detected songs and displayed a full-width waveform above compact Songs/Notes and Properties columns. A real right-click reached the dedicated WinMM device in `playing` mode with no Tk callback errors. Device state confirms playback started; acoustic output was not independently measured. Regression tests cover eight-second hint scheduling, layout bounds, CLI flag/keyword parsing, actual fixture saves, original integrity, timestamp versions, FLAC conversion sequencing and opening the result.
+
+## Song properties and centering (0.5.0)
+
+Native Tk tests exercise Duration changes, adjacent row updates, remaining audio after shortening the final song, title entry through Enter, and actual processed database saves with custom Unicode titles on every fade/body/green section. Tests verify source hashes stay unchanged. Startup placement is checked against the Windows monitor work area and pure cases covering secondary/disconnected monitors and oversized windows.

@@ -24,6 +24,13 @@ def fit_rectangle(bounds, work_areas):
     return [max(left,min(x,right-width)),max(top,min(y,bottom-height)),width,height]
 
 
+def center_rectangle(bounds,areas):
+    """Retain size/monitor choice while centering within its usable work area."""
+    x,y,width,height = fit_rectangle(bounds,areas)
+    left,top,right,bottom = next(area for area in areas if area[0]<=x and area[1]<=y and x+width<=area[2] and y+height<=area[3])
+    return [left+(right-left-width)//2,top+(bottom-top-height)//2,width,height]
+
+
 def _windows_api(root):
     from ctypes import wintypes
     api = ctypes.WinDLL('user32',use_last_error=True)
@@ -79,7 +86,7 @@ def restore_window(root, saved_bounds=None):
     root.deiconify()
     root.update_idletasks()
     current = window_bounds(root)
-    fitted = fit_rectangle(saved_bounds or current,work_areas(root))
+    fitted = center_rectangle(saved_bounds or current,work_areas(root))
     x,y,width,height = fitted
     # Smaller monitors may require shrinking below the usual minimum size.
     border_width = max(0,current[2]-root.winfo_width())

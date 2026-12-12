@@ -6,13 +6,32 @@ from unittest.mock import Mock, patch
 
 from test_willtrack import fixture
 from willtrack import App
-from willtrack_desktop import fit_rectangle, launch_audacity, select_audacity
+from willtrack_desktop import center_rectangle, fit_rectangle, launch_audacity, select_audacity
 from willtrack_engine import Project
 from willtrack_paths import current_username, working_path
 from willtrack_settings import Settings, load_settings, save_settings
 
 
 class PlacementTests(unittest.TestCase):
+    def test_startup_centers_on_saved_monitor_and_clamps_oversize(self):
+        areas = [(-1920,0,0,1040),(0,0,1920,1040)]
+        self.assertEqual(center_rectangle([20,30,900,740],areas),[510,150,900,740])
+        self.assertEqual(center_rectangle([-1800,10,900,740],areas),[-1410,150,900,740])
+        self.assertEqual(center_rectangle([-1800,10,900,740],areas[1:]),[510,150,900,740])
+        self.assertEqual(center_rectangle([1900,1000,2500,1500],areas),[0,0,1920,1040])
+        self.assertEqual(center_rectangle([0,0,901,741],[(0,40,1920,1040)]),[509,169,901,741])
+
+    def test_native_startup_window_is_centered_in_work_area(self):
+        import tkinter as tk
+        from willtrack_desktop import restore_window,work_areas
+        root = tk.Tk()
+        root.withdraw()
+        self.addCleanup(root.destroy)
+        expected = center_rectangle([20,30,960,700],work_areas(root))
+        actual = restore_window(root,[20,30,960,700])
+        for value,wanted in zip(actual,expected):
+            self.assertLessEqual(abs(value-wanted),1)
+
     def test_each_offscreen_edge_is_corrected(self):
         work = [(0,0,1920,1040)]
         for bounds,expected in [([-1,20,900,740],[0,20,900,740]),([20,-1,900,740],[20,0,900,740]),([1100,20,900,740],[1020,20,900,740]),([20,400,900,740],[20,300,900,740])]:
@@ -116,6 +135,7 @@ class SaveDestinationTests(unittest.TestCase):
             app = Mock()
             app.project_ducks = {}
             app.duck_regions = []
+            app.project_titles = {}
             app.project_destinations = {os.path.normcase(str(source)):str(target)}
             app.run.side_effect = lambda job,done:done(job())
             App.load(app,source)

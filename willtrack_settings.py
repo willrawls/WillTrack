@@ -27,6 +27,7 @@ class Settings:
     duck_reduction: float = 90.
     project_ducks: dict = field(default_factory=dict)
     theme: str = 'Dark Owl'
+    project_titles: dict = field(default_factory=dict)
 
     def validate(self):
         if self.theme not in ('Dark Owl','Light Owl'):
@@ -56,6 +57,18 @@ class Settings:
             for region in regions:
                 if not isinstance(region,dict) or set(region)!= {'start','end','reduction'} or any(isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) for v in region.values()) or region['end']<=region['start'] or not 0<=region['reduction']<=100:
                     raise ValueError('Invalid saved volume section')
+        if not isinstance(self.project_titles,dict):
+            raise ValueError('Song titles must be stored per source project')
+        for key,titles in self.project_titles.items():
+            if not isinstance(key,str) or not isinstance(titles,dict):
+                raise ValueError('Invalid saved song titles')
+            for start,title in titles.items():
+                try:
+                    valid_start = isinstance(start,str) and math.isfinite(float(start))
+                except (ValueError,TypeError):
+                    valid_start = False
+                if not valid_start or not isinstance(title,str) or not title.strip() or '\n' in title or '\r' in title:
+                    raise ValueError('Invalid saved song title')
         return self
 
 
